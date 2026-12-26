@@ -48,7 +48,9 @@
     if (!scan.textareas.length) return { answers: {}, error: '' };
 
     const token = String((input && input.token) || '').trim();
-    if (!token) return { answers: {}, error: '' };
+    if (!token) {
+      return { answers: {}, error: '没填访问凭证（在面板「详情」里填）' };
+    }
 
     const questions = scan.textareas.map(function (t) {
       return { id: t.index + 1, label: t.label || '第 ' + (t.index + 1) + ' 题' };
@@ -91,7 +93,11 @@
     panel.setBusy(true);
     panel.setStatus('正在生成评语并填写…', 'busy');
     try {
-      const gen = await generateAnswers(scan, input);
+      // 面板里没填凭证就用设置页/会话里存的那份
+      const fillInput = Object.assign({}, input, {
+        token: String((input && input.token) || cfg.token || '').trim()
+      });
+      const gen = await generateAnswers(scan, fillInput);
       const answers = gen.answers;
 
       // 页面给主观题设了最小/最大长度，先在本地查一遍，省得提交时才报错
@@ -112,7 +118,7 @@
         ratingLevels: ratingLevels,
         ratingStrategy: cfg.ratingStrategy || 'highest',
         minLevel: minLevel,
-        choiceStrategy: cfg.choiceStrategy || 'none',
+        choiceStrategy: cfg.choiceStrategy || 'best',
         answers: answers,
         fillRating: cfg.fillRating !== false,
         fillChoice: cfg.fillChoice !== false,
@@ -125,6 +131,9 @@
       parts.push(
         '评分题 ' + result.ratingDone + '/' + scan.ratingGroups.length + (levelText ? '（' + levelText + '）' : '')
       );
+      if (scan.choiceGroups.length) {
+        parts.push('选择题 ' + result.choiceDone + '/' + scan.choiceGroups.length);
+      }
       if (result.textDone) parts.push('主观题 ' + result.textDone + ' 条');
 
       let msg = '已填写：' + parts.join('，') + '。';

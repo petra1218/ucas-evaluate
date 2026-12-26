@@ -109,10 +109,10 @@
     <div class="field">
       <label for="choiceStrategy">选择题怎么处理</label>
       <select id="choiceStrategy">
-        <option value="none">不填，留给我自己选（默认）</option>
-        <option value="first">自动勾一项（有分值时勾分最高的）</option>
+        <option value="best">自动勾一项（默认，有分值时勾分最高的）</option>
+        <option value="none">不填，留给我自己选</option>
       </select>
-      <div class="tip">默认不替你勾选择题：没填的题就空在页面上，面板里也不会列出来。</div>
+      <div class="tip">默认连选择题一起勾：选项带分值就勾分最高的，没分值就跳过明显负面的选项（否 / 不 / 没有 / 差…）取第一个。不想让它勾就改成「不填」。</div>
     </div>
     <div class="check">
       <input id="fillRating" type="checkbox">

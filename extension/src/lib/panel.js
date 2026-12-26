@@ -307,7 +307,11 @@
     els.cTeacher.value = scan.course.teacher || '';
 
     els.meta.textContent =
-      '评分题 ' + scan.ratingGroups.length + ' · 主观题 ' + scan.textareas.length;
+      '评分题 ' +
+      scan.ratingGroups.length +
+      (scan.choiceGroups.length ? ' · 选择题 ' + scan.choiceGroups.length : '') +
+      ' · 主观题 ' +
+      scan.textareas.length;
 
     els.warn.textContent = '';
     if (scan.warnings.length) {

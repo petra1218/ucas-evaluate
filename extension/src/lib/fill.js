@@ -199,12 +199,45 @@
   }
 
   /**
+   * 选择题没带分值时挑哪一项：跳过明显负面的选项（否 / 不 / 没有 / 差 …），
+   * 取第一个不带负面词的；全都带就退回第一项。尽量不选低分。
+   */
+  const NEGATIVE_WORDS = [
+    '不', '否', '没', '无', '差', '很少', '从不', '困难', '压力', '缺乏', '不足', '难以', '陈旧'
+  ];
+
+  function looksNegative(text) {
+    const t = String(text || '');
+    for (let i = 0; i < NEGATIVE_WORDS.length; i++) {
+      if (t.indexOf(NEGATIVE_WORDS[i]) >= 0) return true;
+    }
+    return false;
+  }
+
+  /** 选择题该勾哪些下标：{ indices, reason } */
+  function choiceIndices(group, strategy) {
+    const mode = strategy === 'first' ? 'best' : strategy || 'best';
+    if (mode === 'none') return { indices: [], reason: 'none' };
+
+    const scored = group.options.filter(function (o) {
+      return typeof o.score === 'number';
+    });
+    if (scored.length) return { indices: [bestChoiceIndex(group)], reason: 'score' };
+
+    const positive = group.options.filter(function (o) {
+      return o.text && !looksNegative(o.text);
+    });
+    if (positive.length) return { indices: [positive[0].index], reason: 'text' };
+    return { indices: [0], reason: 'fallback' };
+  }
+
+  /**
    * 执行填写。
    * options: {
    *   ratingLevels,            // { 组名: 档位 }，由态度 + 策略算出来，优先用它
    *   ratingStrategy,          // 兜底：highest | second | middle | lowest
    *   minLevel,                // 保底档，低于它的一律抬上来（尽量不选低分）
-   *   choiceStrategy,          // first | none（默认不替你勾选择题）
+   *   choiceStrategy,          // best | none（默认 best：一键填写连选择题一起勾）
    *   choices,                 // { 组名: [选项下标...] }，一般为空
    *   answers: { textareaId: text },
    *   fillRating, fillChoice, fillText
@@ -216,7 +249,7 @@
     const ratingLevels = opts.ratingLevels || null;
     const ratingStrategy = opts.ratingStrategy || 'highest';
     const minLevel = opts.minLevel || null;
-    const choiceStrategy = opts.choiceStrategy || 'first';
+    const choiceStrategy = opts.choiceStrategy || 'best';
     const choices = opts.choices || null;
     const answers = opts.answers || {};
     const doRating = opts.fillRating !== false;
@@ -265,8 +298,8 @@
         let indices = null;
         if (choices && Object.prototype.hasOwnProperty.call(choices, g.name)) {
           indices = choices[g.name];
-        } else if (doChoice && choiceStrategy === 'first') {
-          indices = [bestChoiceIndex(g)];
+        } else if (doChoice) {
+          indices = choiceIndices(g, choiceStrategy).indices;
         }
         if (!indices || !indices.length) {
           result.choiceSkipped++;
@@ -352,6 +385,8 @@
     levelToIndex: levelToIndex,
     clampLevel: clampLevel,
     bestChoiceIndex: bestChoiceIndex,
+    choiceIndices: choiceIndices,
+    looksNegative: looksNegative,
     keepScroll: keepScroll
   };
 })();

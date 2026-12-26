@@ -6,7 +6,7 @@
     token: '',
     rememberToken: false,
     ratingStrategy: 'highest',
-    choiceStrategy: 'none',
+    choiceStrategy: 'best',
     fillRating: true,
     fillChoice: true
   };
@@ -52,7 +52,7 @@
       els.token.value = cfg.token || '';
       els.rememberToken.checked = !!cfg.rememberToken;
       els.ratingStrategy.value = cfg.ratingStrategy || 'highest';
-      els.choiceStrategy.value = cfg.choiceStrategy || 'none';
+      els.choiceStrategy.value = cfg.choiceStrategy === 'none' ? 'none' : 'best';
       els.fillRating.checked = cfg.fillRating !== false;
       els.fillChoice.checked = cfg.fillChoice !== false;
     });

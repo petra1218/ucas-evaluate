@@ -23,7 +23,7 @@ const DEFAULT_CONFIG = {
   token: '',
   rememberToken: false,
   ratingStrategy: 'highest', // 云端策略不可用时的兜底
-  choiceStrategy: 'none', // first | none —— 默认不替你勾选择题
+  choiceStrategy: 'best', // best | none —— 默认连选择题一起勾
   fillRating: true,
   fillChoice: true
 };
@@ -70,6 +70,20 @@ async function getConfig() {
   const session = await storageGet(chrome.storage.session, ['token']);
   if (session && session.token) cfg.token = session.token;
   if (!cfg.endpoint) cfg.endpoint = BUILTIN_ENDPOINT;
+
+  // 一次性迁移：v1.3.0 及更早默认「不勾选择题」，v1.3.1 起一键填写要连选择题一起勾。
+  // 老用户本地存的 'none' / 'first' 是旧默认，不是显式选择，这里升级一次；
+  // 迁移后用户在设置页里再选「不填」就会被保留。
+  if (!local.choiceStrategyMigrated) {
+    if (cfg.choiceStrategy === 'none' || cfg.choiceStrategy === 'first') {
+      cfg.choiceStrategy = 'best';
+    }
+    storageSet(chrome.storage.local, {
+      choiceStrategy: cfg.choiceStrategy,
+      choiceStrategyMigrated: true
+    });
+  }
+
   return cfg;
 }
 
@@ -308,7 +322,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const localItems = {
       endpoint: String(cfg.endpoint || BUILTIN_ENDPOINT).trim() || BUILTIN_ENDPOINT,
       ratingStrategy: cfg.ratingStrategy || 'highest',
-      choiceStrategy: cfg.choiceStrategy || 'none',
+      choiceStrategy: cfg.choiceStrategy === 'none' ? 'none' : 'best',
+      choiceStrategyMigrated: true,
       fillRating: cfg.fillRating !== false,
       fillChoice: cfg.fillChoice !== false,
       rememberToken: remember
