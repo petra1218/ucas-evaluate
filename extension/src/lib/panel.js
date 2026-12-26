@@ -23,11 +23,12 @@
     'font-size:13px;line-height:1.5;color:#1f2329;}',
     '.wrap{width:100%;box-sizing:border-box;background:#fff;border:1px solid #dcdfe6;',
     'border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.06);overflow:hidden;}',
-    '.wrap.float{width:340px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;',
+    '.wrap.float{width:360px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;',
     'box-shadow:0 8px 28px rgba(0,0,0,.18);}',
+    '.wrap.float .meta{display:none;}',
     '.wrap.collapsed .body{display:none;}',
     '.head{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#f5f7fa;',
-    'border-bottom:1px solid #e4e7ed;cursor:move;user-select:none;}',
+    'border-bottom:1px solid #e4e7ed;cursor:move;user-select:none;flex-wrap:wrap;row-gap:5px;}',
     '.wrap.collapsed .head{border-bottom:none;}',
     '.title{font-weight:600;font-size:13px;white-space:nowrap;}',
     '.badge{font-size:11px;padding:1px 6px;border-radius:9px;background:#ecf5ff;color:#409eff;white-space:nowrap;}',
@@ -117,6 +118,7 @@
     scan: null,
     policy: policyLib ? policyLib.DEFAULT_POLICY : null,
     attitude: 'both_like',
+    attitudeChosen: false,
     answers: {},
     choices: {},
     collapsed: false,
@@ -270,10 +272,13 @@
   function renderAttitudes() {
     els.attWrap.textContent = '';
     const list = (state.policy && state.policy.attitudes) || [];
-    if (!list.some(function (a) {
+    const known = list.some(function (a) {
       return a.key === state.attitude;
-    })) {
-      state.attitude = (state.policy && state.policy.defaultAttitude) || (list[0] && list[0].key) || 'both_like';
+    });
+    // 用户没手动选过态度：以策略里的默认档为准（云端可以改默认档）
+    if (!known || !state.attitudeChosen) {
+      state.attitude =
+        (state.policy && state.policy.defaultAttitude) || (list[0] && list[0].key) || 'both_like';
     }
     list.forEach(function (a) {
       const on = state.attitude === a.key;
@@ -285,6 +290,7 @@
             checked: on,
             onchange: function () {
               state.attitude = a.key;
+              state.attitudeChosen = true;
               const items = els.attWrap.querySelectorAll('.att-item');
               for (let i = 0; i < items.length; i++) {
                 const inp = items[i].querySelector('input');
@@ -604,18 +610,16 @@
       }
     });
 
-    head.addEventListener(
-      'click',
-      function (e) {
-        if (suppressClick) {
-          suppressClick = false;
-          e.stopPropagation();
-          return;
-        }
-        toggleCollapse();
-      },
-      true
-    );
+    head.addEventListener('click', function (e) {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      // 标题栏上的按钮、链接自己处理，别顺手把面板折叠了
+      const t = e.target;
+      if (t && t.closest && t.closest('button,a,input,textarea,label')) return;
+      toggleCollapse();
+    });
   }
 
   function toggleCollapse() {
@@ -813,7 +817,10 @@
       if (saved.pos && typeof saved.pos.x === 'number' && typeof saved.pos.y === 'number') {
         state.pos = { x: saved.pos.x, y: saved.pos.y };
       }
-      if (typeof saved.attitude === 'string' && saved.attitude) state.attitude = saved.attitude;
+      if (typeof saved.attitude === 'string' && saved.attitude) {
+        state.attitude = saved.attitude;
+        state.attitudeChosen = true;
+      }
       if (saved.collapsed) {
         state.collapsed = true;
         els.wrap.classList.add('collapsed');
