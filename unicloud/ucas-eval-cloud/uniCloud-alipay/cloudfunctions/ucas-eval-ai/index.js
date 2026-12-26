@@ -18,13 +18,19 @@
  *   因为部分网关会吞掉 OPTIONS 预检（返回 200 但不带 CORS 头），一旦触发预检请求就发不出去。
  *   凭证放在请求体的 token 字段；x-eval-token 请求头仅作兼容保留。
  *
- *   {
- *     "token": "与 ACCESS_TOKEN 一致",
- *     "course": { "name": "课程名", "teacher": "教师名", "code": "课程号" },
- *     "attitude": "both_like" | "course_like" | "teacher_like" | "both_soso",
- *     "questions": [ { "id": 1, "label": "题干文本" } ],
- *     "extra": "用户补充的真实感受，可为空"
- *   }
+ *   1) 拉评分策略（不需要凭证，公开只读）：
+ *      { "action": "policy" }
+ *      → { "ok": true, "policy": { ... } }
+ *      态度档位、题目分类关键词、反向题关键词都在这里，改策略不用重发插件。
+ *
+ *   2) 生成评语（需要凭证）：
+ *      {
+ *        "token": "与 ACCESS_TOKEN 一致",
+ *        "course": { "name": "课程名", "teacher": "教师名" },
+ *        "attitude": "both_like" | "course_like" | "teacher_like" | "both_soso",
+ *        "questions": [ { "id": 1, "label": "题干文本" } ],
+ *        "extra": "用户补充的真实感受，可为空"
+ *      }
  *
  * 响应（application/json）：
  *   { "ok": true, "answers": [ { "id": 1, "text": "评语" } ] }
@@ -56,6 +62,73 @@ const ATTITUDE_GOALS = {
     label: '都不太满意',
     goal: '整体持保留态度。语气克制、客观、就事论事，用"希望增加""建议加强"这类建设性表述提出改进期望，不使用情绪化或攻击性措辞。'
   }
+};
+
+/**
+ * 评分策略：插件面板里的态度档位 + 每道评分题选哪一档。
+ *
+ * 这是「最容易变」的部分，放在云端：学校换问卷、题目措辞变了、
+ * 想调褒贬尺度，都只改这里，用户的插件不用重装。
+ * 插件里有一份同构的内置默认值（extension/src/lib/policy.js），云端不可用时兜底。
+ *
+ * 档位取值：bottom | low | mid | high | top（从低到高）
+ */
+const POLICY = {
+  version: '2026-12-26.1',
+  notice: '',
+  defaultAttitude: 'both_like',
+  attitudes: [
+    {
+      key: 'both_like',
+      title: '课和老师都满意',
+      desc: '评分全给最高档，评语整体正面',
+      course: 'top',
+      teacher: 'top',
+      other: 'top'
+    },
+    {
+      key: 'course_like',
+      title: '课满意，老师一般',
+      desc: '课程题最高档，教师题中间档',
+      course: 'top',
+      teacher: 'mid',
+      other: 'high'
+    },
+    {
+      key: 'teacher_like',
+      title: '课一般，老师满意',
+      desc: '教师题最高档，课程题中间档',
+      course: 'mid',
+      teacher: 'top',
+      other: 'high'
+    },
+    {
+      key: 'both_soso',
+      title: '都不太满意',
+      desc: '全部中间档，评语只提建设性建议',
+      course: 'mid',
+      teacher: 'mid',
+      other: 'mid'
+    }
+  ],
+  // 题干命中 → 算教师题
+  teacherKeywords: [
+    '教师', '老师', '授课', '讲授', '讲解', '答疑', '辅导', '批改', '板书',
+    '教态', '表达', '普通话', '言行', '师德', '教学态度', '课堂管理', '互动', '反馈'
+  ],
+  // 题干命中 → 算课程题
+  courseKeywords: [
+    '课程', '本课程', '这门课', '该课', '教学内容', '教材', '参考书', '大纲',
+    '作业', '考试', '测验', '难度', '任务量', '进度', '前沿', '内容',
+    '培养方案', '学科', '专业', '实验', '论文', '报告', '阅读资料',
+    '调停课', '替讲', '节次', '组织', '安排'
+  ],
+  // 题干命中 → 反向题，档位取反（例如「竞争压力较大」：同意其实是差评）
+  reverseKeywords: [
+    '压力较大', '竞争压力', '不足', '缺乏', '不够', '拖堂', '照本宣科',
+    '陈旧', '滞后', '过多', '过少', '不合理', '不合适', '不清晰', '混乱',
+    '难以', '困难', '负担'
+  ]
 };
 
 const SYSTEM_PROMPT = [
@@ -231,6 +304,13 @@ exports.main = async (event) => {
     return respond(204, { ok: true });
   }
 
+  const payload = readPayload(event);
+
+  // 拉评分策略：公开只读，不需要凭证，也不消耗 DeepSeek 额度
+  if (String(payload.action || '') === 'policy') {
+    return respond(200, { ok: true, policy: POLICY, policyVersion: POLICY.version });
+  }
+
   const apiKey = process.env.DEEPSEEK_API_KEY;
   const accessToken = process.env.ACCESS_TOKEN;
   if (!apiKey) {
@@ -240,7 +320,6 @@ exports.main = async (event) => {
     return respond(500, { ok: false, error: '云函数未配置 ACCESS_TOKEN 环境变量，拒绝服务' });
   }
 
-  const payload = readPayload(event);
   const headerToken =
     event && event.headers
       ? event.headers['x-eval-token'] || event.headers['X-Eval-Token'] || ''

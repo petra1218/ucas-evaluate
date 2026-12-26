@@ -1,7 +1,9 @@
 /**
  * 内容脚本入口：串起 解析 → 面板 → AI 生成 → 填写。
  *
- * 约定：只填写，不提交。验证码只聚焦，提交按钮由用户自己按。
+ * 两条硬规矩：
+ *   1. 只在「已经进入评估表单」的页面出现面板，列表页、其它页面一律不显示。
+ *   2. 只填写，不提交。验证码只聚焦，提交按钮由用户自己按。
  */
 (function () {
   'use strict';
@@ -10,8 +12,11 @@
   const parse = NS.parse;
   const fill = NS.fill;
   const panel = NS.panel;
+  const policyLib = NS.policy;
 
   let currentScan = null;
+  let currentPolicy = policyLib ? policyLib.DEFAULT_POLICY : null;
+  let mounted = false;
 
   function sendMessage(msg) {
     return new Promise(function (resolve) {
@@ -31,7 +36,7 @@
 
   function rescan() {
     currentScan = parse.scanForm();
-    if (panel) panel.renderScan(currentScan);
+    if (panel && mounted) panel.renderScan(currentScan);
     return currentScan;
   }
 
@@ -43,7 +48,7 @@
     }
     const token = String((input && input.token) || '').trim();
     if (!token) {
-      panel.setStatus('还没填访问凭证，在「AI 评语服务」里填一下再生成。', 'err');
+      panel.setStatus('还没填访问凭证，在「详情」里填一下再生成。', 'err');
       return;
     }
     panel.setBusy(true);
@@ -96,6 +101,10 @@
     const answers = input.answers || {};
     const hasText = Object.keys(answers).length > 0;
     const choices = panel.getChoices ? panel.getChoices() : {};
+    const attitude = (input && input.attitude) || (panel.currentAttitude && panel.currentAttitude()) || 'both_like';
+
+    // 态度 → 每道评分题选哪一档（规则可由云函数下发）
+    const ratingLevels = policyLib ? policyLib.planFor(scan, currentPolicy, attitude) : null;
 
     // 页面给主观题设了最小/最大长度，先在本地查一遍，省得提交时才报错
     const lengthIssues = [];
@@ -114,8 +123,9 @@
     panel.setBusy(true);
     try {
       const result = fill.apply(scan, {
+        ratingLevels: ratingLevels,
         ratingStrategy: cfg.ratingStrategy || 'highest',
-        choiceStrategy: cfg.choiceStrategy || 'first',
+        choiceStrategy: cfg.choiceStrategy || 'none',
         choices: choices,
         answers: answers,
         fillRating: cfg.fillRating !== false,
@@ -125,7 +135,8 @@
       fill.focusCaptcha(scan);
 
       const parts = [];
-      parts.push('评分题 ' + result.ratingDone + '/' + scan.ratingGroups.length);
+      const levelText = describeLevels(result.ratingByLevel);
+      parts.push('评分题 ' + result.ratingDone + '/' + scan.ratingGroups.length + (levelText ? '（' + levelText + '）' : ''));
       if (scan.choiceGroups.length) {
         parts.push('选择题 ' + result.choiceDone + ' 项');
       }
@@ -136,7 +147,7 @@
         msg += '主观题未填（还没生成评语）。';
       }
       const unansweredChoice = scan.choiceGroups.filter(function (g) {
-        return result.choiceSkipped > 0 && !choices[g.name];
+        return !choices[g.name] || !choices[g.name].length;
       });
       if (unansweredChoice.length) {
         msg += '有 ' + unansweredChoice.length + ' 道选择题你没勾，没填。';
@@ -157,6 +168,19 @@
     } finally {
       panel.setBusy(false);
     }
+  }
+
+  /** 把「各档填了几道」写成一句人话 */
+  function describeLevels(byLevel) {
+    if (!byLevel || !policyLib) return '';
+    const names = policyLib.LEVEL_NAMES;
+    const order = policyLib.LEVELS;
+    const parts = [];
+    order.forEach(function (lv) {
+      if (byLevel[lv]) parts.push(names[lv] + ' ' + byLevel[lv]);
+    });
+    if (byLevel.fallback) parts.push('兜底策略 ' + byLevel.fallback);
+    return parts.join(' · ');
   }
 
   function onUndo() {
@@ -201,7 +225,36 @@
     sendMessage({ type: 'OPEN_OPTIONS' });
   }
 
-  /** 把后台已存的凭证和云函数地址回填到面板 */
+  /** 拉云端策略：改评分规则 / 态度文案不用重发插件 */
+  async function loadPolicy() {
+    const res = await sendMessage({ type: 'GET_POLICY' });
+    if (res && res.ok && res.policy && policyLib) {
+      currentPolicy = policyLib.normalize(res.policy);
+      panel.setPolicy(currentPolicy);
+      if (res.source === 'cloud') {
+        panel.setStatus('已同步云端评分策略（' + (currentPolicy.version || '未标版本') + '）。', '');
+      }
+    }
+  }
+
+  async function checkUpdate(force) {
+    const res = await sendMessage({ type: 'CHECK_UPDATE', force: !!force });
+    if (!res || !res.ok) {
+      if (force) panel.setStatus('检查更新失败：' + ((res && res.error) || '未知错误'), 'err');
+      return;
+    }
+    panel.setUpdate(res.info);
+    if (force) {
+      panel.setStatus(
+        res.info && res.info.hasUpdate
+          ? '有新版 v' + res.info.latest + '，点右上角下载。'
+          : '已经是最新版（v' + res.info.current + '）。',
+        res.info && res.info.hasUpdate ? '' : 'ok'
+      );
+    }
+  }
+
+  /** 把后台已存的凭证回填到面板 */
   async function syncConfig() {
     const res = await sendMessage({ type: 'GET_CONFIG' });
     if (!res || !res.ok || !res.config) return;
@@ -210,27 +263,51 @@
     if (!typed && panel.setToken) {
       panel.setToken(res.config.token || '', !!res.config.rememberToken);
     }
-    if (panel.setEndpointHint) {
-      panel.setEndpointHint('云函数：' + (res.config.endpoint || res.builtinEndpoint || '未配置'));
-    }
   }
 
   function init() {
     if (document.getElementById('ucas-eval-panel-host')) return;
+
+    const scan = parse.scanForm();
+    currentScan = scan;
+
+    // 没进入评估表单（课程列表、其它页面）就不显示面板
+    if (!parse.hasQuestions(scan)) {
+      registerListener(false);
+      return;
+    }
+
     panel.mount({
       onGenerate: onGenerate,
       onFill: onFill,
       onUndo: onUndo,
       onExport: onExport,
-      onOpenOptions: onOpenOptions
+      onOpenOptions: onOpenOptions,
+      onCheckUpdate: function () {
+        checkUpdate(true);
+      }
     });
-    rescan();
-    panel.setStatus('已识别页面。请确认课程信息后生成评语。', '');
-    syncConfig();
+    mounted = true;
+    panel.renderScan(scan);
+    panel.setStatus('已识别页面。选好态度后生成评语，或直接一键填写。', '');
 
+    syncConfig();
+    loadPolicy();
+    checkUpdate(false);
+
+    registerListener(true);
+  }
+
+  function registerListener(active) {
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.onMessage) return;
     chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       if (!msg || !msg.type) return false;
+
       if (msg.type === 'PING') {
+        if (!active) {
+          sendResponse({ ok: false, reason: 'not-eval-form', url: location.href });
+          return false;
+        }
         sendResponse({
           ok: true,
           url: location.href,
@@ -245,17 +322,32 @@
         });
         return false;
       }
-      if (msg.type === 'RESCAN') {
-        const s = rescan();
-        sendResponse({ ok: true, counts: { rating: s.ratingGroups.length, choice: s.choiceGroups.length, textarea: s.textareas.length } });
+
+      if (!active) {
+        sendResponse({ ok: false, error: '当前页面不是评估表单' });
         return false;
       }
+
+      if (msg.type === 'RESCAN') {
+        const s = rescan();
+        sendResponse({
+          ok: true,
+          counts: {
+            rating: s.ratingGroups.length,
+            choice: s.choiceGroups.length,
+            textarea: s.textareas.length
+          }
+        });
+        return false;
+      }
+
       if (msg.type === 'FILL_NOW') {
         onFill({ course: {}, answers: panel.getAnswers() }).then(function () {
           sendResponse({ ok: true });
         });
         return true;
       }
+
       return false;
     });
   }

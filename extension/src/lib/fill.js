@@ -101,10 +101,11 @@
   }
 
   /**
-   * 按策略挑选评分题的选项下标。
-   * strategy: 'highest' | 'second' | 'lowest' | 'middle'
+   * 按档位挑选项下标。
+   * level: 'bottom' | 'low' | 'mid' | 'high' | 'top'
+   * 先按分值升序排好，再按档位取位置——这样不依赖选项在页面上的排列顺序。
    */
-  function pickRatingIndex(group, strategy) {
+  function levelToIndex(group, level) {
     const scored = group.options.filter(function (o) {
       return typeof o.score === 'number';
     });
@@ -112,20 +113,33 @@
     const sorted = scored.slice().sort(function (a, b) {
       return a.score - b.score;
     });
-    let target;
-    if (strategy === 'lowest') target = sorted[0];
-    else if (strategy === 'second') target = sorted[Math.max(0, sorted.length - 2)];
-    else if (strategy === 'middle') target = sorted[Math.floor(sorted.length / 2)];
-    else target = sorted[sorted.length - 1];
-    return target.index;
+    const n = sorted.length;
+    let pos;
+    if (level === 'bottom') pos = 0;
+    else if (level === 'low') pos = 1;
+    else if (level === 'mid') pos = Math.floor((n - 1) / 2);
+    else if (level === 'high') pos = n - 2;
+    else pos = n - 1;
+    pos = Math.max(0, Math.min(n - 1, pos));
+    return sorted[pos].index;
+  }
+
+  /**
+   * 按旧版策略名挑选项下标（设置页的兜底选项仍然用它）。
+   * strategy: 'highest' | 'second' | 'middle' | 'lowest'
+   */
+  function pickRatingIndex(group, strategy) {
+    const map = { highest: 'top', second: 'high', middle: 'mid', lowest: 'bottom' };
+    return levelToIndex(group, map[strategy] || 'top');
   }
 
   /**
    * 执行填写。
    * options: {
-   *   ratingStrategy,           // highest | second | middle | lowest
-   *   choiceStrategy,           // first | none（面板里没选时的兜底）
-   *   choices,                  // { 组名: [选项下标...] }，面板里用户自己勾的
+   *   ratingLevels,            // { 组名: 档位 }，由态度 + 策略算出来，优先用它
+   *   ratingStrategy,          // 兜底：highest | second | middle | lowest
+   *   choiceStrategy,          // first | none（面板里没选时的兜底）
+   *   choices,                 // { 组名: [选项下标...] }，面板里用户自己勾的
    *   answers: { textareaId: text },
    *   fillRating, fillChoice, fillText
    * }
@@ -133,6 +147,7 @@
    */
   function apply(scan, options) {
     const opts = options || {};
+    const ratingLevels = opts.ratingLevels || null;
     const ratingStrategy = opts.ratingStrategy || 'highest';
     const choiceStrategy = opts.choiceStrategy || 'first';
     const choices = opts.choices || null;
@@ -146,6 +161,7 @@
     const result = {
       ratingDone: 0,
       ratingSkipped: 0,
+      ratingByLevel: {},
       choiceDone: 0,
       choiceSkipped: 0,
       textDone: 0,
@@ -155,14 +171,21 @@
 
     if (doRating) {
       scan.ratingGroups.forEach(function (g) {
-        const idx = pickRatingIndex(g, ratingStrategy);
+        const level =
+          ratingLevels && Object.prototype.hasOwnProperty.call(ratingLevels, g.name)
+            ? ratingLevels[g.name]
+            : null;
+        const idx = level ? levelToIndex(g, level) : pickRatingIndex(g, ratingStrategy);
         const opt = g.options[idx];
         if (!opt) {
           result.ratingSkipped++;
           return;
         }
-        if (checkInput(opt.input)) result.ratingDone++;
-        else {
+        if (checkInput(opt.input)) {
+          result.ratingDone++;
+          const key = level || 'fallback';
+          result.ratingByLevel[key] = (result.ratingByLevel[key] || 0) + 1;
+        } else {
           result.ratingSkipped++;
           result.failed.push('评分题「' + (g.label || g.name) + '」');
         }
@@ -250,6 +273,7 @@
     focusCaptcha: focusCaptcha,
     checkInput: checkInput,
     setTextarea: setTextarea,
-    pickRatingIndex: pickRatingIndex
+    pickRatingIndex: pickRatingIndex,
+    levelToIndex: levelToIndex
   };
 })();

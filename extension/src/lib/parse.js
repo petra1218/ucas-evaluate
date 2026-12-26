@@ -47,6 +47,28 @@
     return /^[\d.\s、()（）一二三四五六七八九十]+$/.test(t);
   }
 
+  /** 像题干：带题号，或以「（单选题）/（多选题）」这类题型后缀结尾 */
+  function isTitleText(t) {
+    return /^\s*\d+\s*[.、．)]/.test(t) || /[（(]\s*(单选|多选|填空|问答|简答)题\s*[)）]\s*$/.test(t);
+  }
+
+  /**
+   * 元素是否真的渲染出来了。
+   * 页面里常有隐藏的问卷模板 / 其它课程的题目副本，它们照样能被 querySelector 选中，
+   * 面板一旦把它们列出来就成了「页面上没有的题目」。
+   */
+  function isVisible(el) {
+    if (!el) return false;
+    let n = el;
+    while (n && n.nodeType === 1) {
+      const st = window.getComputedStyle(n);
+      if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+      n = n.parentElement;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
   /** 页面类型：course / teacher / unknown */
   function detectPageType() {
     const href = location.href;
@@ -135,15 +157,22 @@
       }
     }
 
-    // 通用：向上爬，找相邻兄弟里的文本
+    // 通用：向上爬，找相邻兄弟里的文本。
+    // 同一层里优先挑「带题号 / 带题型后缀」的那种，那才是题干；
+    // 找不到再退回任意一段不含控件的文本。
     let node = el;
     for (let depth = 0; depth < 6 && node && node !== document.body; depth++) {
+      const texts = [];
       let prev = node.previousElementSibling;
       for (let i = 0; i < 4 && prev; i++, prev = prev.previousElementSibling) {
         if (prev.querySelector && prev.querySelector('input,textarea,select')) continue;
         const t = norm(prev.textContent);
-        if (t && t.length >= 2 && t.length <= 300 && !isIndexText(t)) return t;
+        if (t && t.length >= 2 && t.length <= 300 && !isIndexText(t)) texts.push(t);
       }
+      for (let i = 0; i < texts.length; i++) {
+        if (isTitleText(texts[i])) return texts[i];
+      }
+      if (texts.length) return texts[0];
       node = node.parentElement;
     }
 
@@ -350,11 +379,17 @@
     // ---------- 单选 / 复选：按 name 分组 ----------
     const groupMap = {};
     const groupOrder = [];
+    const skipped = { hiddenInputs: 0, hiddenTextareas: 0, junkGroups: 0 };
     const inputs = document.querySelectorAll('input[type="radio"], input[type="checkbox"]');
     for (let i = 0; i < inputs.length; i++) {
       const input = inputs[i];
       const name = input.name;
       if (!name) continue;
+      // 隐藏的模板题 / 其它课程题目副本：页面上看不到，不能进面板
+      if (!isVisible(input)) {
+        skipped.hiddenInputs++;
+        continue;
+      }
       if (!groupMap[name]) {
         groupMap[name] = { name: name, type: input.type, inputs: [] };
         groupOrder.push(name);
@@ -367,6 +402,10 @@
 
     groupOrder.forEach(function (name) {
       const g = groupMap[name];
+      if (g.inputs.length < 2) {
+        skipped.junkGroups++;
+        return;
+      }
       const options = g.inputs.map(function (input) {
         return { input: input, value: input.value, text: optionTextOf(input) };
       });
@@ -374,6 +413,15 @@
         return o.text;
       });
       const label = labelOf(g.inputs[0], optionTexts);
+
+      // 既没题干、选项又全是空文字：多半是页面模板残留，不当题目
+      const hasOptionText = optionTexts.some(function (t) {
+        return !!t;
+      });
+      if (!label && !hasOptionText) {
+        skipped.junkGroups++;
+        return;
+      }
 
       const nums = numericScores(options);
       const scale = nums ? null : scaleScores(options);
@@ -415,11 +463,16 @@
     const taList = document.querySelectorAll('textarea');
     for (let i = 0; i < taList.length; i++) {
       const ta = taList[i];
+      if (!isVisible(ta)) {
+        skipped.hiddenTextareas++;
+        continue;
+      }
       const minAttr = parseInt(ta.getAttribute('minlength'), 10);
       const maxAttr = parseInt(ta.getAttribute('maxlength'), 10);
+      const idx = textareas.length;
       textareas.push({
-        index: i,
-        id: 't' + (i + 1),
+        index: idx,
+        id: 't' + (idx + 1),
         label: labelOf(ta, null),
         value: ta.value || '',
         minLength: Number.isFinite(minAttr) ? minAttr : 0,
@@ -458,8 +511,16 @@
       choiceGroups: choiceGroups,
       textareas: textareas,
       captcha: captchaInput,
-      warnings: warnings
+      warnings: warnings,
+      skipped: skipped
     };
+  }
+
+  /** 这一页是不是「已经进入评估表单」——面板只在这种情况下出现 */
+  function hasQuestions(scan) {
+    if (!scan) return false;
+    if (scan.pageType !== 'course' && scan.pageType !== 'teacher') return false;
+    return scan.ratingGroups.length + scan.choiceGroups.length + scan.textareas.length > 0;
   }
 
   /** 导出可读的解析结果，用于反馈问题 */
@@ -506,7 +567,8 @@
         };
       }),
       hasCaptcha: !!scan.captcha,
-      warnings: scan.warnings
+      warnings: scan.warnings,
+      skipped: scan.skipped
     };
   }
 
@@ -514,6 +576,8 @@
     scanForm: scanForm,
     exportDebug: exportDebug,
     detectPageType: detectPageType,
+    hasQuestions: hasQuestions,
+    isVisible: isVisible,
     norm: norm
   };
 })();

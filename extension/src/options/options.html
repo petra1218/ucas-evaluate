@@ -91,9 +91,13 @@
 
   <div class="card">
     <h2>填写策略</h2>
-    <p class="hint">评分题按选项分值或量表文案自动识别，下面决定选哪一档。</p>
+    <p class="hint">
+      评分题选哪一档由你在面板里选的<strong>态度</strong>决定：课程题、教师题各一档，反向题自动取反。
+      规则（态度文案、题目分类关键词）由云函数下发，改规则不用重装插件。
+      下面这栏只在拿不到云端规则时兜底。
+    </p>
     <div class="field">
-      <label for="ratingStrategy">评分题选哪一档</label>
+      <label for="ratingStrategy">兜底：评分题选哪一档</label>
       <select id="ratingStrategy">
         <option value="highest">最高分（默认）</option>
         <option value="second">次高分</option>
@@ -107,7 +111,7 @@
         <option value="none">不填，留给我自己选（默认）</option>
         <option value="first">自动选第一项</option>
       </select>
-      <div class="tip">面板里会列出每道选择题的选项，勾了就在这里忽略此项设置。</div>
+      <div class="tip">面板「详情」里会列出每道选择题的选项，勾了就在这里忽略此项设置。</div>
     </div>
     <div class="check">
       <input id="fillRating" type="checkbox">
@@ -116,6 +120,21 @@
     <div class="check">
       <input id="fillChoice" type="checkbox">
       <label for="fillChoice" style="font-weight:400;margin:0">填写选择题</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>版本与更新</h2>
+    <p class="hint">
+      插件是「加载已解压的扩展程序」装的，浏览器不会自动更新，所以由插件自己查 GitHub / GitCode 的 Release。
+      有新版时面板右上角和工具栏弹窗都会提示，下载后解压覆盖，再到扩展管理页点一次「重新加载」。
+    </p>
+    <div class="field">
+      <div class="tip">当前版本：<code id="version">-</code></div>
+    </div>
+    <div class="btns">
+      <button id="btnCheckUpdate">检查更新</button>
+      <span id="updateMsg"></span>
     </div>
   </div>
 

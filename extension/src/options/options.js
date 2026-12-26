@@ -22,7 +22,10 @@
     btnSave: document.getElementById('btnSave'),
     btnTest: document.getElementById('btnTest'),
     msg: document.getElementById('msg'),
-    testMsg: document.getElementById('testMsg')
+    testMsg: document.getElementById('testMsg'),
+    version: document.getElementById('version'),
+    btnCheckUpdate: document.getElementById('btnCheckUpdate'),
+    updateMsg: document.getElementById('updateMsg')
   };
 
   function setMsg(el, text, kind) {
@@ -116,4 +119,36 @@
   });
 
   load();
+
+  // ---------- 版本与更新 ----------
+  try {
+    els.version.textContent = chrome.runtime.getManifest().version;
+  } catch (e) {
+    els.version.textContent = '未知';
+  }
+
+  els.btnCheckUpdate.addEventListener('click', function () {
+    setMsg(els.updateMsg, '检查中…', '');
+    els.btnCheckUpdate.disabled = true;
+    send({ type: 'CHECK_UPDATE', force: true }).then(function (res) {
+      els.btnCheckUpdate.disabled = false;
+      if (!res || !res.ok) {
+        setMsg(els.updateMsg, '检查失败：' + ((res && res.error) || '未知错误'), 'err');
+        return;
+      }
+      var info = res.info || {};
+      if (info.hasUpdate && info.url) {
+        els.updateMsg.textContent = '有新版 v' + info.latest + '：';
+        els.updateMsg.className = '';
+        var a = document.createElement('a');
+        a.href = info.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = '去下载';
+        els.updateMsg.appendChild(a);
+        return;
+      }
+      setMsg(els.updateMsg, '已经是最新版（v' + info.current + '）', 'ok');
+    });
+  });
 })();
