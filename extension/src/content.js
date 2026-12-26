@@ -205,7 +205,11 @@
   async function syncConfig() {
     const res = await sendMessage({ type: 'GET_CONFIG' });
     if (!res || !res.ok || !res.config) return;
-    if (panel.setToken) panel.setToken(res.config.token || '', !!res.config.rememberToken);
+    // 后台返回慢时别覆盖用户已经手填的凭证
+    const typed = panel.readToken ? panel.readToken() : '';
+    if (!typed && panel.setToken) {
+      panel.setToken(res.config.token || '', !!res.config.rememberToken);
+    }
     if (panel.setEndpointHint) {
       panel.setEndpointHint('云函数：' + (res.config.endpoint || res.builtinEndpoint || '未配置'));
     }

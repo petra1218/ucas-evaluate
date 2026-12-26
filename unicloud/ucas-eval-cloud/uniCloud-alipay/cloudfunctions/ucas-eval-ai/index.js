@@ -13,7 +13,11 @@
  *   DEEPSEEK_BASE_URL  默认 https://api.deepseek.com
  *   DEEPSEEK_MODEL     默认 deepseek-chat
  *
- * 请求（POST application/json）：
+ * 请求（POST，请求体为 JSON 字符串）：
+ *   浏览器插件发的是 content-type: text/plain 的「简单请求」，不带自定义请求头，
+ *   因为部分网关会吞掉 OPTIONS 预检（返回 200 但不带 CORS 头），一旦触发预检请求就发不出去。
+ *   凭证放在请求体的 token 字段；x-eval-token 请求头仅作兼容保留。
+ *
  *   {
  *     "token": "与 ACCESS_TOKEN 一致",
  *     "course": { "name": "课程名", "teacher": "教师名", "code": "课程号" },
