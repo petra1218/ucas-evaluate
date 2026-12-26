@@ -8,12 +8,15 @@
  *
  * 规则形状（云函数返回的 policy 与此同构）：
  *   {
- *     version, notice, defaultAttitude,
+ *     version, notice, defaultAttitude, minLevel,
  *     attitudes: [{ key, title, desc, course, teacher, other }],   // 各档取值见 LEVELS
  *     teacherKeywords: [...],   // 题干命中 → 算教师题
  *     courseKeywords: [...],    // 题干命中 → 算课程题
  *     reverseKeywords: [...]    // 题干命中 → 反向题，档位取反（如「竞争压力较大」）
  *   }
+ *
+ * minLevel 是「保底档」：算出来的档位再低也不低于它，默认 mid。
+ * 也就是尽量不选低分——反向题取反后本来会落到最低档，有保底就停在中间档。
  *
  * 暴露到 window.__ucasEval.policy
  */
@@ -34,9 +37,11 @@
   };
 
   const DEFAULT_POLICY = {
-    version: 'builtin-1',
+    version: 'builtin-2',
     notice: '',
     defaultAttitude: 'both_like',
+    // 保底档：算出来的档位再低也不低于它（尽量不选低分）
+    minLevel: 'mid',
     attitudes: [
       {
         key: 'both_like',
@@ -119,6 +124,8 @@
     if (typeof remote.defaultAttitude === 'string' && remote.defaultAttitude) {
       base.defaultAttitude = remote.defaultAttitude.slice(0, 40);
     }
+    if (isLevel(remote.minLevel)) base.minLevel = remote.minLevel;
+    if (!isLevel(base.minLevel)) base.minLevel = DEFAULT_POLICY.minLevel;
 
     if (Array.isArray(remote.attitudes) && remote.attitudes.length) {
       const out = [];
@@ -191,6 +198,14 @@
     return LEVELS[LEVELS.length - 1 - i];
   }
 
+  /** 保底档：低于 minLevel 的一律抬到 minLevel（尽量不选低分） */
+  function clampLevel(level, minLevel) {
+    const i = LEVELS.indexOf(level);
+    const m = LEVELS.indexOf(minLevel);
+    if (i < 0 || m < 0) return level;
+    return LEVELS[Math.max(i, m)];
+  }
+
   /** 某道题在某个态度下该选哪一档 */
   function levelFor(policy, attitudeKey, label) {
     const p = policy || DEFAULT_POLICY;
@@ -198,7 +213,7 @@
     const cat = categoryOf(label, p);
     let level = att[cat] || att.other || 'top';
     if (isReverse(label, p)) level = invertLevel(level);
-    return level;
+    return clampLevel(level, p.minLevel);
   }
 
   /** 整页评分题的计划：{ 组名: 档位 } */
@@ -225,6 +240,9 @@
     if (counts.teacher) parts.push('教师题 ' + counts.teacher + ' 道 → ' + LEVEL_NAMES[att.teacher]);
     if (counts.other) parts.push('其它 ' + counts.other + ' 道 → ' + LEVEL_NAMES[att.other]);
     if (counts.reverse) parts.push('反向题 ' + counts.reverse + ' 道自动取反');
+    if (isLevel(p.minLevel) && p.minLevel !== 'bottom') {
+      parts.push('不低于' + LEVEL_NAMES[p.minLevel]);
+    }
     return parts.join(' · ');
   }
 
@@ -237,6 +255,7 @@
     categoryOf: categoryOf,
     isReverse: isReverse,
     invertLevel: invertLevel,
+    clampLevel: clampLevel,
     levelFor: levelFor,
     planFor: planFor,
     describe: describe

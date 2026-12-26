@@ -6,12 +6,17 @@
  *   单选/复选 → element.click()
  *   文本域    → 原生 setter 赋值 + input / change 事件
  *
+ * 填写全程不动滚动位置：填完页面还停在原地，不会被带到下面去。
+ *
  * 暴露到 window.__ucasEval.fill
  */
 (function () {
   'use strict';
 
   const NS = (window.__ucasEval = window.__ucasEval || {});
+
+  /** 档位从低到高，用于「不低于某档」的保底 */
+  const LEVELS = ['bottom', 'low', 'mid', 'high', 'top'];
 
   /** 最近一次填写的快照，用于撤销 */
   let lastSnapshot = null;
@@ -21,6 +26,42 @@
     const style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') return false;
     return true;
+  }
+
+  /**
+   * 记下当前滚动位置，fn 跑完再还原。
+   * 页面自己的脚本（校验、聚焦第一个错误项等）可能会把视口带到下面去，
+   * 这里统一按回去，填完用户还停在原处。
+   */
+  function keepScroll(fn) {
+    const se = document.scrollingElement || document.documentElement;
+    const win = { x: window.scrollX || window.pageXOffset || 0, y: window.scrollY || window.pageYOffset || 0 };
+    const doc = { top: se ? se.scrollTop : 0, left: se ? se.scrollLeft : 0 };
+
+    const restore = function () {
+      try {
+        window.scrollTo(win.x, win.y);
+      } catch (e) {
+        /* 忽略 */
+      }
+      if (se) {
+        se.scrollTop = doc.top;
+        se.scrollLeft = doc.left;
+      }
+    };
+
+    let out;
+    try {
+      out = fn();
+    } finally {
+      restore();
+      // 页面脚本可能异步再滚一次，下一帧再按回去
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(restore);
+        setTimeout(restore, 60);
+      }
+    }
+    return out;
   }
 
   /** 选中一个单选/复选，优先走 click()，失败再退回 checked + 事件 */
@@ -124,13 +165,37 @@
     return sorted[pos].index;
   }
 
+  /** 保底档：低于 minLevel 的一律抬到 minLevel，尽量不选低分 */
+  function clampLevel(level, minLevel) {
+    const i = LEVELS.indexOf(level);
+    const m = LEVELS.indexOf(minLevel);
+    if (i < 0 || m < 0) return level;
+    return LEVELS[Math.max(i, m)];
+  }
+
   /**
    * 按旧版策略名挑选项下标（设置页的兜底选项仍然用它）。
    * strategy: 'highest' | 'second' | 'middle' | 'lowest'
    */
-  function pickRatingIndex(group, strategy) {
+  function pickRatingIndex(group, strategy, minLevel) {
     const map = { highest: 'top', second: 'high', middle: 'mid', lowest: 'bottom' };
-    return levelToIndex(group, map[strategy] || 'top');
+    return levelToIndex(group, clampLevel(map[strategy] || 'top', minLevel));
+  }
+
+  /**
+   * 兜底要替你勾选择题时挑哪一项：选项带分值就挑分最高的，否则挑第一项。
+   * 宁可挑高分也不挑低分。
+   */
+  function bestChoiceIndex(group) {
+    const scored = group.options.filter(function (o) {
+      return typeof o.score === 'number';
+    });
+    if (!scored.length) return 0;
+    let best = scored[0];
+    scored.forEach(function (o) {
+      if (o.score > best.score) best = o;
+    });
+    return best.index;
   }
 
   /**
@@ -138,8 +203,9 @@
    * options: {
    *   ratingLevels,            // { 组名: 档位 }，由态度 + 策略算出来，优先用它
    *   ratingStrategy,          // 兜底：highest | second | middle | lowest
-   *   choiceStrategy,          // first | none（面板里没选时的兜底）
-   *   choices,                 // { 组名: [选项下标...] }，面板里用户自己勾的
+   *   minLevel,                // 保底档，低于它的一律抬上来（尽量不选低分）
+   *   choiceStrategy,          // first | none（默认不替你勾选择题）
+   *   choices,                 // { 组名: [选项下标...] }，一般为空
    *   answers: { textareaId: text },
    *   fillRating, fillChoice, fillText
    * }
@@ -149,6 +215,7 @@
     const opts = options || {};
     const ratingLevels = opts.ratingLevels || null;
     const ratingStrategy = opts.ratingStrategy || 'highest';
+    const minLevel = opts.minLevel || null;
     const choiceStrategy = opts.choiceStrategy || 'first';
     const choices = opts.choices || null;
     const answers = opts.answers || {};
@@ -156,113 +223,121 @@
     const doChoice = opts.fillChoice !== false;
     const doText = opts.fillText !== false;
 
-    takeSnapshot(scan);
+    return keepScroll(function () {
+      takeSnapshot(scan);
 
-    const result = {
-      ratingDone: 0,
-      ratingSkipped: 0,
-      ratingByLevel: {},
-      choiceDone: 0,
-      choiceSkipped: 0,
-      textDone: 0,
-      textSkipped: 0,
-      failed: []
-    };
+      const result = {
+        ratingDone: 0,
+        ratingSkipped: 0,
+        ratingByLevel: {},
+        choiceDone: 0,
+        choiceSkipped: 0,
+        textDone: 0,
+        textSkipped: 0,
+        failed: []
+      };
 
-    if (doRating) {
-      scan.ratingGroups.forEach(function (g) {
-        const level =
-          ratingLevels && Object.prototype.hasOwnProperty.call(ratingLevels, g.name)
-            ? ratingLevels[g.name]
-            : null;
-        const idx = level ? levelToIndex(g, level) : pickRatingIndex(g, ratingStrategy);
-        const opt = g.options[idx];
-        if (!opt) {
-          result.ratingSkipped++;
+      if (doRating) {
+        scan.ratingGroups.forEach(function (g) {
+          const raw =
+            ratingLevels && Object.prototype.hasOwnProperty.call(ratingLevels, g.name)
+              ? ratingLevels[g.name]
+              : null;
+          const level = raw ? clampLevel(raw, minLevel) : null;
+          const idx = level ? levelToIndex(g, level) : pickRatingIndex(g, ratingStrategy, minLevel);
+          const opt = g.options[idx];
+          if (!opt) {
+            result.ratingSkipped++;
+            return;
+          }
+          if (checkInput(opt.input)) {
+            result.ratingDone++;
+            const key = level || 'fallback';
+            result.ratingByLevel[key] = (result.ratingByLevel[key] || 0) + 1;
+          } else {
+            result.ratingSkipped++;
+            result.failed.push('评分题「' + (g.label || g.name) + '」');
+          }
+        });
+      }
+
+      scan.choiceGroups.forEach(function (g) {
+        let indices = null;
+        if (choices && Object.prototype.hasOwnProperty.call(choices, g.name)) {
+          indices = choices[g.name];
+        } else if (doChoice && choiceStrategy === 'first') {
+          indices = [bestChoiceIndex(g)];
+        }
+        if (!indices || !indices.length) {
+          result.choiceSkipped++;
           return;
         }
-        if (checkInput(opt.input)) {
-          result.ratingDone++;
-          const key = level || 'fallback';
-          result.ratingByLevel[key] = (result.ratingByLevel[key] || 0) + 1;
-        } else {
-          result.ratingSkipped++;
-          result.failed.push('评分题「' + (g.label || g.name) + '」');
-        }
+        let any = false;
+        indices.forEach(function (idx) {
+          const opt = g.options[idx];
+          if (!opt) return;
+          if (checkInput(opt.input)) {
+            result.choiceDone++;
+            any = true;
+          } else {
+            result.failed.push('选择题「' + (g.label || g.name) + '」');
+          }
+        });
+        if (!any) result.choiceSkipped++;
       });
-    }
 
-    scan.choiceGroups.forEach(function (g) {
-      let indices = null;
-      if (choices && Object.prototype.hasOwnProperty.call(choices, g.name)) {
-        indices = choices[g.name];
-      } else if (doChoice && choiceStrategy === 'first') {
-        indices = [0];
+      if (doText) {
+        scan.textareas.forEach(function (t) {
+          const text = answers[t.id];
+          if (!text) {
+            result.textSkipped++;
+            return;
+          }
+          if (setTextarea(t.element, text)) result.textDone++;
+          else {
+            result.textSkipped++;
+            result.failed.push('主观题「' + (t.label || t.id) + '」');
+          }
+        });
       }
-      if (!indices || !indices.length) {
-        result.choiceSkipped++;
-        return;
-      }
-      let any = false;
-      indices.forEach(function (idx) {
-        const opt = g.options[idx];
-        if (!opt) return;
-        if (checkInput(opt.input)) {
-          result.choiceDone++;
-          any = true;
-        } else {
-          result.failed.push('选择题「' + (g.label || g.name) + '」');
-        }
-      });
-      if (!any) result.choiceSkipped++;
+
+      return result;
     });
-
-    if (doText) {
-      scan.textareas.forEach(function (t) {
-        const text = answers[t.id];
-        if (!text) {
-          result.textSkipped++;
-          return;
-        }
-        if (setTextarea(t.element, text)) result.textDone++;
-        else {
-          result.textSkipped++;
-          result.failed.push('主观题「' + (t.label || t.id) + '」');
-        }
-      });
-    }
-
-    return result;
   }
 
   /** 撤销上一次填写 */
   function undo() {
     if (!lastSnapshot) return { ok: false, reason: '没有可撤销的操作' };
-    lastSnapshot.radios.forEach(function (r) {
-      if (r.checked) {
-        if (!r.input.checked) checkInput(r.input);
-      } else if (r.input.checked) {
-        r.input.checked = false;
-        r.input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+    return keepScroll(function () {
+      lastSnapshot.radios.forEach(function (r) {
+        if (r.checked) {
+          if (!r.input.checked) checkInput(r.input);
+        } else if (r.input.checked) {
+          r.input.checked = false;
+          r.input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      lastSnapshot.textareas.forEach(function (t) {
+        setTextarea(t.element, t.value);
+      });
+      lastSnapshot = null;
+      return { ok: true };
     });
-    lastSnapshot.textareas.forEach(function (t) {
-      setTextarea(t.element, t.value);
-    });
-    lastSnapshot = null;
-    return { ok: true };
   }
 
-  /** 把光标移到验证码输入框 */
+  /** 把光标移到验证码输入框（不滚动页面） */
   function focusCaptcha(scan) {
     const el = scan && scan.captcha;
     if (!el) return false;
     if (!isVisible(el)) return false;
     try {
-      el.focus();
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.focus({ preventScroll: true });
     } catch (e) {
-      return false;
+      try {
+        el.focus();
+      } catch (e2) {
+        return false;
+      }
     }
     return true;
   }
@@ -274,6 +349,9 @@
     checkInput: checkInput,
     setTextarea: setTextarea,
     pickRatingIndex: pickRatingIndex,
-    levelToIndex: levelToIndex
+    levelToIndex: levelToIndex,
+    clampLevel: clampLevel,
+    bestChoiceIndex: bestChoiceIndex,
+    keepScroll: keepScroll
   };
 })();

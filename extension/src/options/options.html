@@ -93,7 +93,7 @@
     <h2>填写策略</h2>
     <p class="hint">
       评分题选哪一档由你在面板里选的<strong>态度</strong>决定：课程题、教师题各一档，反向题自动取反。
-      规则（态度文案、题目分类关键词）由云函数下发，改规则不用重装插件。
+      规则（态度文案、题目分类关键词、保底档）由云函数下发，改规则不用重装插件。
       下面这栏只在拿不到云端规则时兜底。
     </p>
     <div class="field">
@@ -104,14 +104,15 @@
         <option value="middle">中间档</option>
         <option value="lowest">最低分</option>
       </select>
+      <div class="tip">不管选哪一档，都不会低于保底档（默认中间档）——尽量不选低分。</div>
     </div>
     <div class="field">
-      <label for="choiceStrategy">选择题没在面板里勾过时</label>
+      <label for="choiceStrategy">选择题怎么处理</label>
       <select id="choiceStrategy">
         <option value="none">不填，留给我自己选（默认）</option>
-        <option value="first">自动选第一项</option>
+        <option value="first">自动勾一项（有分值时勾分最高的）</option>
       </select>
-      <div class="tip">面板「详情」里会列出每道选择题的选项，勾了就在这里忽略此项设置。</div>
+      <div class="tip">默认不替你勾选择题：没填的题就空在页面上，面板里也不会列出来。</div>
     </div>
     <div class="check">
       <input id="fillRating" type="checkbox">

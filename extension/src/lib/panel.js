@@ -4,8 +4,12 @@
  * 形态：默认「停靠」在评估表单正上方（页面「课程评估」信息区里），跟着页面流走，
  * 不遮挡任何内容；拖动标题栏会切到「浮窗」模式，可以随便挪，右上角一键停靠回去。
  *
- * 流程：识别页面 → 选态度 → AI 生成评语 → 人工过目 → 一键填写。
+ * 流程：识别页面 → 选态度 → 点「一键填写」。
+ * 点下去之后插件自己完成「生成评语 → 写进表单」，面板里不做预览；
+ * 改了态度或补充说明再点一次，就按新参数重新生成、重新写。
  * 面板不提供「自动提交」，提交永远由用户自己点。
+ *
+ * 面板只显示它自己填了的东西；没自动填的题就空在页面上，不在这里列。
  *
  * 暴露到 window.__ucasEval.panel
  */
@@ -49,10 +53,9 @@
     '.att-item.on{border-color:#409eff;background:#f0f8ff;color:#409eff;}',
     '.att-item input{margin:0;flex:none;}',
     '.plan{font-size:11px;color:#909399;flex-basis:100%;}',
-    'input[type=text],textarea{width:100%;box-sizing:border-box;padding:5px 8px;font-size:12px;',
+    'input[type=text]{width:100%;box-sizing:border-box;padding:5px 8px;font-size:12px;',
     'font-family:inherit;color:inherit;background:#fff;border:1px solid #dcdfe6;border-radius:5px;outline:none;}',
-    'input[type=text]:focus,textarea:focus{border-color:#409eff;}',
-    'textarea{resize:vertical;min-height:52px;}',
+    'input[type=text]:focus{border-color:#409eff;}',
     '.extra{flex:1 1 200px;min-width:160px;}',
     '.btns{display:flex;gap:6px;flex-wrap:wrap;}',
     'button{font-family:inherit;font-size:12px;padding:6px 11px;border-radius:5px;cursor:pointer;',
@@ -79,16 +82,6 @@
     '.warn-box{font-size:11px;color:#e6a23c;background:#fdf6ec;border-radius:5px;padding:6px 8px;',
     'display:flex;flex-direction:column;gap:3px;}',
     '.notice{font-size:12px;color:#606266;background:#f5f7fa;border-radius:5px;padding:6px 8px;}',
-    '.ans-list{display:flex;flex-direction:column;gap:8px;}',
-    '.ans{border:1px solid #ebeef5;border-radius:6px;padding:7px 8px;}',
-    '.ans-q{font-size:11px;color:#909399;margin-bottom:4px;word-break:break-all;}',
-    '.ans textarea{min-height:56px;}',
-    '.choice-list{display:flex;flex-direction:column;gap:8px;}',
-    '.choice{border:1px solid #ebeef5;border-radius:6px;padding:7px 8px;display:flex;flex-direction:column;gap:3px;}',
-    '.choice-q{font-size:11px;color:#909399;margin-bottom:2px;word-break:break-all;}',
-    '.choice-o{display:flex;align-items:flex-start;gap:6px;font-size:12px;cursor:pointer;padding:2px 4px;border-radius:4px;}',
-    '.choice-o.on{background:#f0f8ff;}',
-    '.choice-o input{margin:2px 0 0;flex:none;}',
     '.foot{display:flex;gap:12px;align-items:center;}',
     '.wrap.float .main{flex-direction:column;align-items:stretch;}',
     '.wrap.float .extra{flex:none;}',
@@ -96,7 +89,7 @@
     ':host{color:#e5e6eb;}',
     '.wrap{background:#1e1f23;border-color:#3a3c42;box-shadow:0 8px 28px rgba(0,0,0,.5);}',
     '.head{background:#25272c;border-color:#3a3c42;}',
-    'input[type=text],textarea{background:#25272c;border-color:#3a3c42;color:#e5e6eb;}',
+    'input[type=text]{background:#25272c;border-color:#3a3c42;color:#e5e6eb;}',
     '.att-item{border-color:#3a3c42;}',
     '.att-item.on{border-color:#409eff;background:#1a2a3a;color:#79bbff;}',
     'button{background:#25272c;border-color:#3a3c42;color:#e5e6eb;}',
@@ -104,8 +97,6 @@
     'button.mini{color:#a8abb2;}',
     '.status{background:#25272c;color:#a8abb2;}',
     '.notice{background:#25272c;color:#a8abb2;}',
-    '.ans,.choice{border-color:#3a3c42;}',
-    '.choice-o.on{background:#1a2a3a;}',
     '.upd{background:#2a2418;border-color:#4a3d22;color:#e6a23c;}',
     '}'
   ].join('');
@@ -119,8 +110,6 @@
     policy: policyLib ? policyLib.DEFAULT_POLICY : null,
     attitude: 'both_like',
     attitudeChosen: false,
-    answers: {},
-    choices: {},
     collapsed: false,
     detailsOpen: false,
     mode: 'dock',
@@ -182,7 +171,6 @@
         else if (k === 'disabled') el.disabled = !!props[k];
         else if (k === 'type') el.type = props[k];
         else if (k === 'placeholder') el.placeholder = props[k];
-        else if (k === 'rows') el.rows = props[k];
         else if (k === 'href') el.href = props[k];
         else if (k === 'target') el.target = props[k];
         else if (k === 'title') el.title = props[k];
@@ -209,7 +197,7 @@
 
   function setBusy(busy) {
     state.busy = busy;
-    ['btnGen', 'btnFill', 'btnUndo'].forEach(function (k) {
+    ['btnFill', 'btnUndo'].forEach(function (k) {
       if (els[k]) els[k].disabled = busy;
     });
   }
@@ -225,7 +213,7 @@
     return els.extra ? els.extra.value.trim() : '';
   }
 
-  /** 面板里现填的访问凭证，以及是否记住 */
+  /** 面板里现填的访问凭证 */
   function readToken() {
     return els.token ? els.token.value.trim() : '';
   }
@@ -240,27 +228,15 @@
     if (els.remember) els.remember.checked = !!remember;
   }
 
-  function getAnswers() {
-    syncAnswers();
-    const out = {};
-    Object.keys(state.answers).forEach(function (id) {
-      const v = String(state.answers[id] || '').trim();
-      if (v) out[id] = v;
-    });
-    return out;
-  }
-
-  /** 把输入框里用户改过的内容同步回 state，避免重新识别时丢失 */
-  function syncAnswers() {
-    if (!els.answerBoxes) return;
-    Object.keys(els.answerBoxes).forEach(function (id) {
-      state.answers[id] = els.answerBoxes[id].value;
-    });
-  }
-
-  /** 面板里用户勾的选择题：{ 组名: [选项下标...] } */
-  function getChoices() {
-    return JSON.parse(JSON.stringify(state.choices));
+  /** 点「一键填写」时交给内容脚本的全部参数 */
+  function readInput() {
+    return {
+      course: readCourse(),
+      attitude: state.attitude,
+      extra: readExtra(),
+      token: readToken(),
+      rememberToken: readRemember()
+    };
   }
 
   function currentAttitude() {
@@ -319,128 +295,7 @@
     els.plan.style.display = text ? '' : 'none';
   }
 
-  function renderChoices() {
-    const scan = state.scan;
-    els.choiceWrap.textContent = '';
-    if (!scan || !scan.choiceGroups.length) {
-      els.choiceSec.style.display = 'none';
-      return;
-    }
-    els.choiceSec.style.display = '';
-    scan.choiceGroups.forEach(function (g) {
-      const picked = state.choices[g.name] || [];
-      const box = h('div', { class: 'choice', 'data-g': g.name });
-      box.appendChild(h('div', { class: 'choice-q', text: g.label || '（未抓到题干）' }));
-      g.options.forEach(function (o) {
-        const on = picked.indexOf(o.index) >= 0;
-        const input = h('input', {
-          type: g.type === 'checkbox' ? 'checkbox' : 'radio',
-          name: 'ucas-eval-choice-' + g.name,
-          checked: on,
-          onchange: function () {
-            const cur = (state.choices[g.name] || []).slice();
-            if (g.type === 'checkbox') {
-              const at = cur.indexOf(o.index);
-              if (this.checked) {
-                if (at < 0) cur.push(o.index);
-              } else if (at >= 0) {
-                cur.splice(at, 1);
-              }
-            } else {
-              cur.length = 0;
-              cur.push(o.index);
-            }
-            state.choices[g.name] = cur;
-            // 只就地更新样式，不重建 DOM：重建会丢焦点，也会让连续点击失效
-            const labels = box.querySelectorAll('.choice-o');
-            for (let i = 0; i < labels.length; i++) {
-              const inp = labels[i].querySelector('input');
-              labels[i].classList.toggle('on', !!(inp && inp.checked));
-            }
-            renderChoiceHint();
-          }
-        });
-        box.appendChild(
-          h('label', { class: 'choice-o' + (on ? ' on' : '') }, [
-            input,
-            h('span', { text: o.text || '选项 ' + (o.index + 1) })
-          ])
-        );
-      });
-      els.choiceWrap.appendChild(box);
-    });
-    renderChoiceHint();
-  }
-
-  /** 标题栏上提示还有几道选择题没勾 */
-  function renderChoiceHint() {
-    if (!els.choiceHint) return;
-    const scan = state.scan;
-    const total = scan ? scan.choiceGroups.length : 0;
-    if (!total) {
-      els.choiceHint.style.display = 'none';
-      return;
-    }
-    const pending = scan.choiceGroups.filter(function (g) {
-      return !(state.choices[g.name] && state.choices[g.name].length);
-    }).length;
-    els.choiceHint.style.display = '';
-    els.choiceHint.textContent = pending ? '选择题还有 ' + pending + ' 道没勾' : '选择题已勾完';
-    els.choiceHint.className = 'badge' + (pending ? ' warn' : '');
-  }
-
-  function renderAnswers() {
-    els.ansSec.textContent = '';
-    els.answerBoxes = {};
-    const scan = state.scan;
-    if (!scan || !scan.textareas.length) {
-      els.ansSec.style.display = 'none';
-      return;
-    }
-    const ids = Object.keys(state.answers);
-    if (!ids.length) {
-      els.ansSec.style.display = 'none';
-      return;
-    }
-    els.ansSec.style.display = '';
-    const list = h('div', { class: 'ans-list' });
-    scan.textareas.forEach(function (t) {
-      if (state.answers[t.id] == null) return;
-      const box = h('textarea', {
-        rows: 3,
-        value: state.answers[t.id],
-        placeholder: '这一题的评语，可直接改'
-      });
-      els.answerBoxes[t.id] = box;
-      list.appendChild(
-        h('div', { class: 'ans' }, [
-          h('div', { class: 'ans-q', text: t.label || '第 ' + (t.index + 1) + ' 题（未抓到题干）' }),
-          box
-        ])
-      );
-    });
-    els.ansSec.appendChild(list);
-  }
-
   function renderScan(scan) {
-    // 重新识别页面时保留用户已经做的选择和改过的评语，
-    // 只清掉页面上已经不存在的题目。
-    syncAnswers();
-    const groupNames = {};
-    scan.choiceGroups.forEach(function (g) {
-      groupNames[g.name] = true;
-    });
-    Object.keys(state.choices).forEach(function (k) {
-      if (!groupNames[k]) delete state.choices[k];
-    });
-    const taIds = {};
-    scan.textareas.forEach(function (t) {
-      taIds[t.id] = true;
-    });
-    Object.keys(state.answers).forEach(function (k) {
-      if (!taIds[k]) delete state.answers[k];
-    });
-
     state.scan = scan;
 
     const typeLabel =
@@ -452,12 +307,7 @@
     els.cTeacher.value = scan.course.teacher || '';
 
     els.meta.textContent =
-      '评分题 ' +
-      scan.ratingGroups.length +
-      ' · 选择题 ' +
-      scan.choiceGroups.length +
-      ' · 主观题 ' +
-      scan.textareas.length;
+      '评分题 ' + scan.ratingGroups.length + ' · 主观题 ' + scan.textareas.length;
 
     els.warn.textContent = '';
     if (scan.warnings.length) {
@@ -469,8 +319,6 @@
       els.warn.style.display = 'none';
     }
 
-    renderAnswers();
-    renderChoices();
     renderPlan();
     setStatus('', '');
   }
@@ -647,8 +495,6 @@
     root.appendChild(h('style', { text: CSS }));
 
     els.badge = h('span', { class: 'badge', text: '识别中' });
-    els.choiceHint = h('span', { class: 'badge warn' });
-    els.choiceHint.style.display = 'none';
     els.meta = h('span', { class: 'meta' });
     els.upd = h('a', { class: 'upd', text: '' });
     els.upd.style.display = 'none';
@@ -671,39 +517,15 @@
       spellcheck: 'false'
     });
     els.remember = h('input', { type: 'checkbox' });
-    els.ansSec = h('div', { class: 'sec' });
-    els.ansSec.style.display = 'none';
-    els.choiceSec = h('div', { class: 'sec' });
-    els.choiceSec.style.display = 'none';
-    els.choiceWrap = h('div', { class: 'choice-list' });
-    els.choiceSec.appendChild(h('div', { class: 'sec-h', text: '选择题（自己勾，不替你决定）' }));
-    els.choiceSec.appendChild(els.choiceWrap);
     els.status = h('div', { class: 'status' });
     els.status.style.display = 'none';
 
-    els.btnGen = h('button', {
-      class: 'primary',
-      text: 'AI 生成评语',
-      onclick: function () {
-        if (!readToken()) {
-          setDetailsOpen(true);
-          setStatus('先在「详情」里填访问凭证，再生成评语。', 'err');
-          return;
-        }
-        actions.onGenerate({
-          course: readCourse(),
-          attitude: state.attitude,
-          extra: readExtra(),
-          token: readToken(),
-          rememberToken: readRemember()
-        });
-      }
-    });
     els.btnFill = h('button', {
       class: 'primary',
       text: '一键填写',
+      title: '生成评语并直接写进表单；改了参数再点一次会重新生成',
       onclick: function () {
-        actions.onFill({ course: readCourse(), answers: getAnswers(), attitude: state.attitude });
+        actions.onFill(readInput());
       }
     });
     els.btnUndo = h('button', {
@@ -742,7 +564,6 @@
       h('span', { class: 'title', text: 'UCAS 评估助手' }),
       els.badge,
       els.meta,
-      els.choiceHint,
       h('span', { class: 'spacer' }),
       els.upd,
       els.btnMode,
@@ -759,9 +580,7 @@
       section('AI 评语服务', [
         h('div', { class: 'token-row' }, [els.token]),
         h('label', { class: 'remember' }, [els.remember, h('span', { text: '在这台电脑上记住凭证' })])
-      ]),
-      els.ansSec,
-      els.choiceSec
+      ])
     ]);
     els.details.style.display = 'none';
 
@@ -773,7 +592,7 @@
         h('div', { class: 'main' }, [
           els.attWrap,
           els.extra,
-          h('div', { class: 'btns' }, [els.btnGen, els.btnFill, els.btnUndo])
+          h('div', { class: 'btns' }, [els.btnFill, els.btnUndo])
         ]),
         els.plan,
         els.details,
@@ -833,21 +652,12 @@
     });
   }
 
-  function setAnswers(answers) {
-    state.answers = answers || {};
-    renderAnswers();
-    // 有评语了就自动展开详情，方便过目
-    if (Object.keys(state.answers).length) setDetailsOpen(true);
-  }
-
   NS.panel = {
     mount: mount,
     renderScan: renderScan,
     setStatus: setStatus,
     setBusy: setBusy,
-    setAnswers: setAnswers,
-    getAnswers: getAnswers,
-    getChoices: getChoices,
+    readInput: readInput,
     setToken: setToken,
     readToken: readToken,
     readRemember: readRemember,

@@ -74,9 +74,11 @@ const ATTITUDE_GOALS = {
  * 档位取值：bottom | low | mid | high | top（从低到高）
  */
 const POLICY = {
-  version: '2026-12-26.1',
+  version: '2026-12-26.2',
   notice: '',
   defaultAttitude: 'both_like',
+  // 保底档：算出来的档位再低也不低于它（尽量不选低分）
+  minLevel: 'mid',
   attitudes: [
     {
       key: 'both_like',

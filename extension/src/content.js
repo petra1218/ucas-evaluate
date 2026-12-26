@@ -1,9 +1,12 @@
 /**
- * 内容脚本入口：串起 解析 → 面板 → AI 生成 → 填写。
+ * 内容脚本入口：串起 解析 → 面板 → 生成 → 填写。
  *
  * 两条硬规矩：
  *   1. 只在「已经进入评估表单」的页面出现面板，列表页、其它页面一律不显示。
  *   2. 只填写，不提交。验证码只聚焦，提交按钮由用户自己按。
+ *
+ * 「一键填写」一步做完：按当前态度生成评语（没配凭证就跳过主观题）→ 直接写进表单。
+ * 面板里不做预览；改了态度或补充说明再点一次，就按新参数重新生成、重新写。
  */
 (function () {
   'use strict';
@@ -40,57 +43,37 @@
     return currentScan;
   }
 
-  async function onGenerate(input) {
-    const scan = rescan();
-    if (!scan.textareas.length) {
-      panel.setStatus('这一页没有主观题，无需生成评语。', 'err');
-      return;
-    }
+  /** 按当前参数向云函数要评语，返回 { answers, error } */
+  async function generateAnswers(scan, input) {
+    if (!scan.textareas.length) return { answers: {}, error: '' };
+
     const token = String((input && input.token) || '').trim();
-    if (!token) {
-      panel.setStatus('还没填访问凭证，在「详情」里填一下再生成。', 'err');
-      return;
-    }
-    panel.setBusy(true);
-    panel.setStatus('正在请求 AI 生成评语…', 'busy');
-    try {
-      const questions = scan.textareas.map(function (t) {
-        return { id: t.index + 1, label: t.label || '第 ' + (t.index + 1) + ' 题' };
-      });
-      const res = await sendMessage({
-        type: 'AI_GENERATE',
-        token: token,
-        persistToken: !!(input && input.rememberToken),
-        payload: {
-          course: input.course,
-          attitude: input.attitude,
-          extra: input.extra,
-          questions: questions
-        }
-      });
-      if (!res || !res.ok) {
-        panel.setStatus('生成失败：' + ((res && res.error) || '未知错误'), 'err');
-        return;
+    if (!token) return { answers: {}, error: '' };
+
+    const questions = scan.textareas.map(function (t) {
+      return { id: t.index + 1, label: t.label || '第 ' + (t.index + 1) + ' 题' };
+    });
+    const res = await sendMessage({
+      type: 'AI_GENERATE',
+      token: token,
+      persistToken: !!(input && input.rememberToken),
+      payload: {
+        course: (input && input.course) || {},
+        attitude: (input && input.attitude) || 'both_like',
+        extra: (input && input.extra) || '',
+        questions: questions
       }
-      const answers = {};
-      (res.answers || []).forEach(function (a) {
-        const text = String(a.text || '').trim();
-        if (text) answers['t' + a.id] = text;
-      });
-      const count = Object.keys(answers).length;
-      if (!count) {
-        panel.setStatus('AI 没有返回可用评语，换个态度或补充说明再试。', 'err');
-        return;
-      }
-      panel.setAnswers(answers);
-      const missing = (res.missing || []).length;
-      panel.setStatus(
-        '已生成 ' + count + ' 条评语' + (missing ? '，有 ' + missing + ' 条没生成，请手动补' : '') + '。请过目后点「一键填写」。',
-        missing ? 'err' : 'ok'
-      );
-    } finally {
-      panel.setBusy(false);
+    });
+    if (!res || !res.ok) {
+      return { answers: {}, error: (res && res.error) || '未知错误' };
     }
+
+    const answers = {};
+    (res.answers || []).forEach(function (a) {
+      const text = String(a.text || '').trim();
+      if (text) answers['t' + a.id] = text;
+    });
+    return { answers: answers, error: '' };
   }
 
   async function onFill(input) {
@@ -98,35 +81,38 @@
     const cfgRes = await sendMessage({ type: 'GET_CONFIG' });
     const cfg = (cfgRes && cfgRes.config) || {};
 
-    const answers = input.answers || {};
-    const hasText = Object.keys(answers).length > 0;
-    const choices = panel.getChoices ? panel.getChoices() : {};
-    const attitude = (input && input.attitude) || (panel.currentAttitude && panel.currentAttitude()) || 'both_like';
+    const attitude =
+      (input && input.attitude) || (panel.currentAttitude && panel.currentAttitude()) || 'both_like';
 
     // 态度 → 每道评分题选哪一档（规则可由云函数下发）
     const ratingLevels = policyLib ? policyLib.planFor(scan, currentPolicy, attitude) : null;
-
-    // 页面给主观题设了最小/最大长度，先在本地查一遍，省得提交时才报错
-    const lengthIssues = [];
-    scan.textareas.forEach(function (t) {
-      const text = answers[t.id];
-      if (!text) return;
-      const len = Array.from(text).length;
-      if (t.minLength && len < t.minLength) {
-        lengthIssues.push('「' + (t.label || t.id) + '」只有 ' + len + ' 字，页面要求至少 ' + t.minLength + ' 字');
-      }
-      if (t.maxLength && len > t.maxLength) {
-        lengthIssues.push('「' + (t.label || t.id) + '」有 ' + len + ' 字，超过上限 ' + t.maxLength + ' 字');
-      }
-    });
+    const minLevel = (currentPolicy && currentPolicy.minLevel) || 'mid';
 
     panel.setBusy(true);
+    panel.setStatus('正在生成评语并填写…', 'busy');
     try {
+      const gen = await generateAnswers(scan, input);
+      const answers = gen.answers;
+
+      // 页面给主观题设了最小/最大长度，先在本地查一遍，省得提交时才报错
+      const lengthIssues = [];
+      scan.textareas.forEach(function (t) {
+        const text = answers[t.id];
+        if (!text) return;
+        const len = Array.from(text).length;
+        if (t.minLength && len < t.minLength) {
+          lengthIssues.push('「' + (t.label || t.id) + '」只有 ' + len + ' 字，页面要求至少 ' + t.minLength + ' 字');
+        }
+        if (t.maxLength && len > t.maxLength) {
+          lengthIssues.push('「' + (t.label || t.id) + '」有 ' + len + ' 字，超过上限 ' + t.maxLength + ' 字');
+        }
+      });
+
       const result = fill.apply(scan, {
         ratingLevels: ratingLevels,
         ratingStrategy: cfg.ratingStrategy || 'highest',
+        minLevel: minLevel,
         choiceStrategy: cfg.choiceStrategy || 'none',
-        choices: choices,
         answers: answers,
         fillRating: cfg.fillRating !== false,
         fillChoice: cfg.fillChoice !== false,
@@ -136,34 +122,23 @@
 
       const parts = [];
       const levelText = describeLevels(result.ratingByLevel);
-      parts.push('评分题 ' + result.ratingDone + '/' + scan.ratingGroups.length + (levelText ? '（' + levelText + '）' : ''));
-      if (scan.choiceGroups.length) {
-        parts.push('选择题 ' + result.choiceDone + ' 项');
-      }
-      parts.push('主观题 ' + result.textDone + '/' + scan.textareas.length);
+      parts.push(
+        '评分题 ' + result.ratingDone + '/' + scan.ratingGroups.length + (levelText ? '（' + levelText + '）' : '')
+      );
+      if (result.textDone) parts.push('主观题 ' + result.textDone + ' 条');
 
       let msg = '已填写：' + parts.join('，') + '。';
-      if (!hasText && scan.textareas.length) {
-        msg += '主观题未填（还没生成评语）。';
-      }
-      const unansweredChoice = scan.choiceGroups.filter(function (g) {
-        return !choices[g.name] || !choices[g.name].length;
-      });
-      if (unansweredChoice.length) {
-        msg += '有 ' + unansweredChoice.length + ' 道选择题你没勾，没填。';
+      if (gen.error) {
+        msg += ' 评语没生成：' + gen.error + '。';
       }
       if (lengthIssues.length) {
         msg += ' 注意：' + lengthIssues.join('；') + '。';
       }
-      if (scan.captcha) {
-        msg += '光标已移到验证码框，请自行输入并提交。';
-      } else {
-        msg += '请自行检查后提交。';
-      }
+      msg += scan.captcha ? '光标已移到验证码框，请自行输入并提交。' : '请自行检查后提交。';
       if (result.failed.length) {
         msg += ' 有 ' + result.failed.length + ' 项填写失败。';
       }
-      const bad = result.failed.length > 0 || lengthIssues.length > 0;
+      const bad = result.failed.length > 0 || lengthIssues.length > 0 || !!gen.error;
       panel.setStatus(msg, bad ? 'err' : 'ok');
     } finally {
       panel.setBusy(false);
@@ -278,7 +253,6 @@
     }
 
     panel.mount({
-      onGenerate: onGenerate,
       onFill: onFill,
       onUndo: onUndo,
       onExport: onExport,
@@ -289,7 +263,7 @@
     });
     mounted = true;
     panel.renderScan(scan);
-    panel.setStatus('已识别页面。选好态度后生成评语，或直接一键填写。', '');
+    panel.setStatus('已识别页面。选好态度后点「一键填写」。', '');
 
     syncConfig();
     loadPolicy();
@@ -342,7 +316,7 @@
       }
 
       if (msg.type === 'FILL_NOW') {
-        onFill({ course: {}, answers: panel.getAnswers() }).then(function () {
+        onFill(panel.readInput ? panel.readInput() : {}).then(function () {
           sendResponse({ ok: true });
         });
         return true;
