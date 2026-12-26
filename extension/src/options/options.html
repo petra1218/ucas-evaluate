@@ -66,18 +66,23 @@
   <div class="card">
     <h2>AI 评语服务</h2>
     <p class="hint">
-      插件通过你自己部署的 uniCloud 云函数调用 DeepSeek。仓库里不含任何地址和密钥。
+      云函数地址已经内置，不用改。要用的是<strong>访问凭证</strong>：向插件维护者索取，或自己部署一份云函数后填自己定的值。
     </p>
     <div class="field">
-      <label for="endpoint">云函数 URL 化地址</label>
-      <input id="endpoint" type="text" placeholder="https://你的空间域名/ucas-eval-ai" spellcheck="false">
-      <div class="tip">在 uniCloud 控制台 → 云函数 → ucas-eval-ai → 详情 → 访问路径 中查看，填完整地址。</div>
+      <label for="endpoint">云函数地址</label>
+      <input id="endpoint" type="text" placeholder="https://.../ucas-eval-ai" spellcheck="false">
+      <div class="tip">已内置默认地址。想换成自己部署的云函数，就改这一栏。</div>
     </div>
     <div class="field">
       <label for="token">访问凭证</label>
       <input id="token" type="text" placeholder="与云函数 ACCESS_TOKEN 环境变量一致" spellcheck="false">
       <div class="tip">云函数靠它识别是不是你，务必与云端 <code>ACCESS_TOKEN</code> 配成一样的值。</div>
     </div>
+    <div class="check">
+      <input id="rememberToken" type="checkbox">
+      <label for="rememberToken" style="font-weight:400;margin:0">在这台电脑上记住凭证</label>
+    </div>
+    <div class="tip" style="margin:-4px 0 14px">不勾的话凭证只在本次浏览器会话里有效，关掉浏览器就没了。</div>
     <div class="btns">
       <button id="btnTest">测试连接</button>
       <span id="testMsg"></span>
@@ -115,11 +120,12 @@
   </div>
 
   <div class="card">
-    <h2>怎么拿到云函数地址</h2>
+    <h2>自己部署一份云函数（可选）</h2>
+    <p class="hint">想用自己的 DeepSeek 额度，就自己部署一份，然后把上面的地址和凭证改成自己的。</p>
     <ol>
       <li>用 HBuilderX 打开仓库里的 <code>unicloud/ucas-eval-cloud</code> 项目。</li>
-      <li>右键 <code>uniCloud-alipay/cloudfunctions/ucas-eval-ai</code> → 上传到你自己的支付宝云服务空间。</li>
-      <li>在 uniCloud 控制台给这个云函数配两个环境变量：<code>DEEPSEEK_API_KEY</code> 和 <code>ACCESS_TOKEN</code>。</li>
+      <li>右键 <code>uniCloud-alipay/cloudfunctions/ucas-eval-ai</code> → 上传到你自己的服务空间。</li>
+      <li>在控制台给这个云函数配两个环境变量：<code>DEEPSEEK_API_KEY</code> 和 <code>ACCESS_TOKEN</code>。</li>
       <li>在云函数详情里设置访问路径（例如 <code>/ucas-eval-ai</code>），把「默认域名 + 路径」填到上面第一栏。</li>
     </ol>
   </div>

@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "UCAS 课程评估助手",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "一键填写中国科学院大学选课系统的课程评估与教师评估表单，支持 AI 生成主观题评语。不自动提交。",
   "permissions": ["storage"],
   "host_permissions": [
     "https://jwxk.ucas.ac.cn/*",
-    "https://xkcts.ucas.ac.cn/*"
+    "https://xkcts.ucas.ac.cn/*",
+    "https://env-00jy5xnvxwkv.dev-hz.cloudbasefunction.cn/*"
   ],
   "background": {
     "service_worker": "src/background.js"

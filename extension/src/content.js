@@ -41,6 +41,11 @@
       panel.setStatus('这一页没有主观题，无需生成评语。', 'err');
       return;
     }
+    const token = String((input && input.token) || '').trim();
+    if (!token) {
+      panel.setStatus('还没填访问凭证，在「AI 评语服务」里填一下再生成。', 'err');
+      return;
+    }
     panel.setBusy(true);
     panel.setStatus('正在请求 AI 生成评语…', 'busy');
     try {
@@ -49,6 +54,8 @@
       });
       const res = await sendMessage({
         type: 'AI_GENERATE',
+        token: token,
+        persistToken: !!(input && input.rememberToken),
         payload: {
           course: input.course,
           attitude: input.attitude,
@@ -194,6 +201,16 @@
     sendMessage({ type: 'OPEN_OPTIONS' });
   }
 
+  /** 把后台已存的凭证和云函数地址回填到面板 */
+  async function syncConfig() {
+    const res = await sendMessage({ type: 'GET_CONFIG' });
+    if (!res || !res.ok || !res.config) return;
+    if (panel.setToken) panel.setToken(res.config.token || '', !!res.config.rememberToken);
+    if (panel.setEndpointHint) {
+      panel.setEndpointHint('云函数：' + (res.config.endpoint || res.builtinEndpoint || '未配置'));
+    }
+  }
+
   function init() {
     if (document.getElementById('ucas-eval-panel-host')) return;
     panel.mount({
@@ -205,6 +222,7 @@
     });
     rescan();
     panel.setStatus('已识别页面。请确认课程信息后生成评语。', '');
+    syncConfig();
 
     chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       if (!msg || !msg.type) return false;

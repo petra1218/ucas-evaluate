@@ -83,6 +83,11 @@
     '.ans textarea{min-height:56px;}',
     '.meta{font-size:11px;color:#909399;}',
     '.foot{display:flex;gap:12px;}',
+    '.token-row{display:flex;gap:6px;align-items:center;}',
+    '.token-row input{flex:1;min-width:0;}',
+    '.remember{display:flex;align-items:center;gap:5px;font-size:11px;color:#909399;cursor:pointer;}',
+    '.remember input{margin:0;flex:none;}',
+    '.endpoint{font-size:11px;color:#909399;word-break:break-all;}',
     '@media (prefers-color-scheme:dark){',
     ':host{color:#e5e6eb;}',
     '.wrap{background:#1e1f23;border-color:#3a3c42;box-shadow:0 8px 28px rgba(0,0,0,.5);}',
@@ -165,6 +170,25 @@
 
   function readExtra() {
     return els.extra ? els.extra.value.trim() : '';
+  }
+
+  /** 面板里现填的访问凭证，以及是否记住 */
+  function readToken() {
+    return els.token ? els.token.value.trim() : '';
+  }
+
+  function readRemember() {
+    return !!(els.remember && els.remember.checked);
+  }
+
+  /** 把后台存的凭证回填到面板 */
+  function setToken(token, remember) {
+    if (els.token) els.token.value = token || '';
+    if (els.remember) els.remember.checked = !!remember;
+  }
+
+  function setEndpointHint(text) {
+    if (els.endpoint) els.endpoint.textContent = text || '';
   }
 
   function getAnswers() {
@@ -377,6 +401,13 @@
       placeholder: '选填：写一句你的真实感受，AI 会优先参考'
     });
     els.attWrap = h('div', { class: 'att' });
+    els.token = h('input', {
+      type: 'text',
+      placeholder: '访问凭证（云函数 ACCESS_TOKEN）',
+      spellcheck: 'false'
+    });
+    els.remember = h('input', { type: 'checkbox' });
+    els.endpoint = h('div', { class: 'endpoint' });
     els.ansSec = h('div', { class: 'sec' });
     els.ansSec.style.display = 'none';
     els.choiceSec = h('div', { class: 'sec' });
@@ -394,7 +425,9 @@
         actions.onGenerate({
           course: readCourse(),
           attitude: state.attitude,
-          extra: readExtra()
+          extra: readExtra(),
+          token: readToken(),
+          rememberToken: readRemember()
         });
       }
     });
@@ -436,6 +469,14 @@
           h('div', { class: 'row' }, [h('label', { text: '编号' }), els.cCode])
         ]),
         section('你的态度（决定评语的褒贬尺度）', [els.attWrap, els.extra]),
+        section('AI 评语服务', [
+          h('div', { class: 'token-row' }, [els.token]),
+          h('label', { class: 'remember' }, [
+            els.remember,
+            h('span', { text: '在这台电脑上记住凭证' })
+          ]),
+          els.endpoint
+        ]),
         h('div', { class: 'btns' }, [els.btnGen]),
         els.ansSec,
         els.choiceSec,
@@ -488,6 +529,10 @@
     setAnswers: setAnswers,
     getAnswers: getAnswers,
     getChoices: getChoices,
+    setToken: setToken,
+    readToken: readToken,
+    readRemember: readRemember,
+    setEndpointHint: setEndpointHint,
     ATTITUDES: ATTITUDES
   };
 })();

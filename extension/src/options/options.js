@@ -4,6 +4,7 @@
   var DEFAULT_CONFIG = {
     endpoint: '',
     token: '',
+    rememberToken: false,
     ratingStrategy: 'highest',
     choiceStrategy: 'none',
     fillRating: true,
@@ -13,6 +14,7 @@
   var els = {
     endpoint: document.getElementById('endpoint'),
     token: document.getElementById('token'),
+    rememberToken: document.getElementById('rememberToken'),
     ratingStrategy: document.getElementById('ratingStrategy'),
     choiceStrategy: document.getElementById('choiceStrategy'),
     fillRating: document.getElementById('fillRating'),
@@ -28,11 +30,24 @@
     el.className = kind || '';
   }
 
+  function send(msg) {
+    return new Promise(function (resolve) {
+      chrome.runtime.sendMessage(msg, function (res) {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        resolve(res || { ok: false, error: '后台无响应' });
+      });
+    });
+  }
+
   function load() {
-    chrome.storage.local.get(DEFAULT_CONFIG, function (items) {
-      var cfg = Object.assign({}, DEFAULT_CONFIG, items || {});
-      els.endpoint.value = cfg.endpoint || '';
+    send({ type: 'GET_CONFIG' }).then(function (res) {
+      var cfg = Object.assign({}, DEFAULT_CONFIG, (res && res.config) || {});
+      els.endpoint.value = cfg.endpoint || (res && res.builtinEndpoint) || '';
       els.token.value = cfg.token || '';
+      els.rememberToken.checked = !!cfg.rememberToken;
       els.ratingStrategy.value = cfg.ratingStrategy || 'highest';
       els.choiceStrategy.value = cfg.choiceStrategy || 'none';
       els.fillRating.checked = cfg.fillRating !== false;
@@ -44,6 +59,7 @@
     return {
       endpoint: els.endpoint.value.trim(),
       token: els.token.value.trim(),
+      rememberToken: els.rememberToken.checked,
       ratingStrategy: els.ratingStrategy.value,
       choiceStrategy: els.choiceStrategy.value,
       fillRating: els.fillRating.checked,
@@ -53,9 +69,9 @@
 
   els.btnSave.addEventListener('click', function () {
     var cfg = collect();
-    chrome.storage.local.set(cfg, function () {
-      if (chrome.runtime.lastError) {
-        setMsg(els.msg, '保存失败：' + chrome.runtime.lastError.message, 'err');
+    send({ type: 'SAVE_CONFIG', config: cfg }).then(function (res) {
+      if (!res || !res.ok) {
+        setMsg(els.msg, '保存失败：' + ((res && res.error) || '未知错误'), 'err');
         return;
       }
       setMsg(els.msg, '已保存', 'ok');
@@ -78,40 +94,24 @@
     setMsg(els.testMsg, '测试中…', '');
     els.btnTest.disabled = true;
 
-    fetch(cfg.endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-eval-token': cfg.token },
-      body: JSON.stringify({
-        token: cfg.token,
-        course: { name: '连接测试', teacher: '测试' },
-        attitude: 'both_like',
-        questions: [{ id: 1, label: '你认为本课程的教学内容如何？' }]
-      })
-    })
+    // 走后台发请求：与插件实际调用路径一致（简单请求，不触发预检）
+    send({ type: 'TEST_AI', token: cfg.token, endpoint: cfg.endpoint })
       .then(function (res) {
-        return res.text().then(function (text) {
-          var data = null;
-          try {
-            data = JSON.parse(text);
-          } catch (e) {
-            throw new Error('返回的不是 JSON（HTTP ' + res.status + '）');
-          }
-          if (!res.ok || !data || data.ok !== true) {
-            throw new Error((data && data.error) || 'HTTP ' + res.status);
-          }
-          var first = data.answers && data.answers[0] ? data.answers[0].text : '';
-          setMsg(
-            els.testMsg,
-            '连接正常，模型 ' + (data.model || '未知') + '。示例评语：' + String(first).slice(0, 40) + '…',
-            'ok'
-          );
-        });
+        els.btnTest.disabled = false;
+        if (!res || !res.ok) {
+          setMsg(els.testMsg, '连接失败：' + ((res && res.error) || '未知错误'), 'err');
+          return;
+        }
+        var first = res.answers && res.answers[0] ? res.answers[0].text : '';
+        setMsg(
+          els.testMsg,
+          '连接正常，模型 ' + (res.model || '未知') + '。示例评语：' + String(first).slice(0, 40) + '…',
+          'ok'
+        );
       })
       .catch(function (e) {
-        setMsg(els.testMsg, '连接失败：' + (e && e.message ? e.message : e), 'err');
-      })
-      .finally(function () {
         els.btnTest.disabled = false;
+        setMsg(els.testMsg, '连接失败：' + (e && e.message ? e.message : e), 'err');
       });
   });
 
