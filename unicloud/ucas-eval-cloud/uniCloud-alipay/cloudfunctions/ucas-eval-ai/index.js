@@ -74,11 +74,13 @@ const ATTITUDE_GOALS = {
  * 档位取值：bottom | low | mid | high | top（从低到高）
  */
 const POLICY = {
-  version: '2026-12-26.2',
+  version: '2026-12-26.3',
   notice: '',
   defaultAttitude: 'both_like',
   // 保底档：算出来的档位再低也不低于它（尽量不选低分）
   minLevel: 'mid',
+  // 多选题勾几项（单选题固定 1 项）
+  multiPick: 3,
   attitudes: [
     {
       key: 'both_like',
@@ -91,7 +93,7 @@ const POLICY = {
     {
       key: 'course_like',
       title: '课满意，老师一般',
-      desc: '课程题最高档，教师题中间档',
+      desc: '课程题最高档，教师题给「符合/满意」',
       course: 'top',
       teacher: 'mid',
       other: 'high'
@@ -99,7 +101,7 @@ const POLICY = {
     {
       key: 'teacher_like',
       title: '课一般，老师满意',
-      desc: '教师题最高档，课程题中间档',
+      desc: '教师题最高档，课程题给「符合/满意」',
       course: 'mid',
       teacher: 'top',
       other: 'high'
@@ -107,7 +109,7 @@ const POLICY = {
     {
       key: 'both_soso',
       title: '都不太满意',
-      desc: '全部中间档，评语只提建设性建议',
+      desc: '全部给「符合/满意」，评语只提建设性建议',
       course: 'mid',
       teacher: 'mid',
       other: 'mid'

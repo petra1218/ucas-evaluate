@@ -142,15 +142,44 @@
   }
 
   /**
+   * 「一般」这一档在语义上等同「符合 / 满意」：
+   * 算出来是中间档时，不选「一般」，直接选「符合 / 满意」。
+   * 这里按文案认，不靠位置——量表换了文案也不会错。
+   */
+  function isPositiveTier(text) {
+    const t = String(text || '');
+    if (!t) return false;
+    if (!/符合|满意/.test(t)) return false;
+    // 「非常符合」「较不符合」「不符合」都不是「符合 / 满意」这一档
+    return !/非常|较不|不太|很不|不符合|不满意/.test(t);
+  }
+
+  /**
    * 按档位挑选项下标。
    * level: 'bottom' | 'low' | 'mid' | 'high' | 'top'
    * 先按分值升序排好，再按档位取位置——这样不依赖选项在页面上的排列顺序。
+   * 中间档例外：优先按文案找「符合 / 满意」，找不到才退回位置法。
    */
   function levelToIndex(group, level) {
     const scored = group.options.filter(function (o) {
       return typeof o.score === 'number';
     });
     if (scored.length === 0) return 0;
+
+    if (level === 'mid') {
+      const positive = scored.filter(function (o) {
+        return isPositiveTier(o.text);
+      });
+      if (positive.length) {
+        // 有多个「符合 / 满意」时取分值最高的那个
+        let best = positive[0];
+        positive.forEach(function (o) {
+          if (o.score > best.score) best = o;
+        });
+        return best.index;
+      }
+    }
+
     const sorted = scored.slice().sort(function (a, b) {
       return a.score - b.score;
     });
@@ -215,20 +244,34 @@
   }
 
   /** 选择题该勾哪些下标：{ indices, reason } */
-  function choiceIndices(group, strategy) {
+  function choiceIndices(group, strategy, multiPick) {
     const mode = strategy === 'first' ? 'best' : strategy || 'best';
     if (mode === 'none') return { indices: [], reason: 'none' };
+
+    // 多选题勾几项：默认 3 项，单选题固定 1 项
+    const want =
+      group.type === 'checkbox'
+        ? Math.max(1, Math.min(group.options.length, Number(multiPick) || 3))
+        : 1;
 
     const scored = group.options.filter(function (o) {
       return typeof o.score === 'number';
     });
-    if (scored.length) return { indices: [bestChoiceIndex(group)], reason: 'score' };
+    if (scored.length) {
+      // 有分值：从高分往低勾
+      const byScore = scored.slice().sort(function (a, b) {
+        return b.score - a.score;
+      });
+      return { indices: byScore.slice(0, want).map(function (o) { return o.index; }), reason: 'score' };
+    }
 
     const positive = group.options.filter(function (o) {
       return o.text && !looksNegative(o.text);
     });
-    if (positive.length) return { indices: [positive[0].index], reason: 'text' };
-    return { indices: [0], reason: 'fallback' };
+    if (positive.length) {
+      return { indices: positive.slice(0, want).map(function (o) { return o.index; }), reason: 'text' };
+    }
+    return { indices: group.options.slice(0, want).map(function (o) { return o.index; }), reason: 'fallback' };
   }
 
   /**
@@ -238,6 +281,7 @@
    *   ratingStrategy,          // 兜底：highest | second | middle | lowest
    *   minLevel,                // 保底档，低于它的一律抬上来（尽量不选低分）
    *   choiceStrategy,          // best | none（默认 best：一键填写连选择题一起勾）
+   *   multiPick,               // 多选题勾几项，默认 3（单选题固定 1）
    *   choices,                 // { 组名: [选项下标...] }，一般为空
    *   answers: { textareaId: text },
    *   fillRating, fillChoice, fillText
@@ -250,6 +294,7 @@
     const ratingStrategy = opts.ratingStrategy || 'highest';
     const minLevel = opts.minLevel || null;
     const choiceStrategy = opts.choiceStrategy || 'best';
+    const multiPick = opts.multiPick || 3;
     const choices = opts.choices || null;
     const answers = opts.answers || {};
     const doRating = opts.fillRating !== false;
@@ -299,7 +344,7 @@
         if (choices && Object.prototype.hasOwnProperty.call(choices, g.name)) {
           indices = choices[g.name];
         } else if (doChoice) {
-          indices = choiceIndices(g, choiceStrategy).indices;
+          indices = choiceIndices(g, choiceStrategy, multiPick).indices;
         }
         if (!indices || !indices.length) {
           result.choiceSkipped++;
@@ -310,13 +355,15 @@
           const opt = g.options[idx];
           if (!opt) return;
           if (checkInput(opt.input)) {
-            result.choiceDone++;
+            result.choicePicked = (result.choicePicked || 0) + 1;
             any = true;
           } else {
             result.failed.push('选择题「' + (g.label || g.name) + '」');
           }
         });
-        if (!any) result.choiceSkipped++;
+        // choiceDone 按「题」计数：多选题勾了 3 项也只算 1 道
+        if (any) result.choiceDone++;
+        else result.choiceSkipped++;
       });
 
       if (doText) {
@@ -386,6 +433,7 @@
     clampLevel: clampLevel,
     bestChoiceIndex: bestChoiceIndex,
     choiceIndices: choiceIndices,
+    isPositiveTier: isPositiveTier,
     looksNegative: looksNegative,
     keepScroll: keepScroll
   };

@@ -71,8 +71,9 @@
     '.sec-h{font-size:11px;font-weight:600;color:#909399;letter-spacing:.04em;}',
     '.row{display:flex;gap:6px;align-items:center;}',
     '.row label{width:40px;flex:none;color:#606266;font-size:12px;}',
-    '.token-row{display:flex;gap:6px;align-items:center;}',
-    '.token-row input{flex:1;min-width:0;}',
+    '.token-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap;row-gap:5px;}',
+    '.token-line input[type=text]{flex:1 1 180px;min-width:120px;}',
+    '.token-label{font-size:11px;color:#909399;white-space:nowrap;flex:none;}',
     '.remember{display:flex;align-items:center;gap:5px;font-size:11px;color:#909399;cursor:pointer;}',
     '.remember input{margin:0;flex:none;}',
     '.status{font-size:12px;padding:6px 8px;border-radius:5px;background:#f5f7fa;color:#606266;word-break:break-all;}',
@@ -82,7 +83,6 @@
     '.warn-box{font-size:11px;color:#e6a23c;background:#fdf6ec;border-radius:5px;padding:6px 8px;',
     'display:flex;flex-direction:column;gap:3px;}',
     '.notice{font-size:12px;color:#606266;background:#f5f7fa;border-radius:5px;padding:6px 8px;}',
-    '.foot{display:flex;gap:12px;align-items:center;}',
     '.wrap.float .main{flex-direction:column;align-items:stretch;}',
     '.wrap.float .extra{flex:none;}',
     '@media (prefers-color-scheme:dark){',
@@ -564,12 +564,41 @@
       }
     });
 
+    els.btnExport = h('button', {
+      class: 'mini',
+      text: '导出解析结果',
+      title: '把当前页面识别到的题目结构复制到剪贴板',
+      onclick: function (e) {
+        e.stopPropagation();
+        actions.onExport();
+      }
+    });
+    els.btnUpdate = h('button', {
+      class: 'mini',
+      text: '检查更新',
+      onclick: function (e) {
+        e.stopPropagation();
+        actions.onCheckUpdate && actions.onCheckUpdate();
+      }
+    });
+    els.btnOptions = h('button', {
+      class: 'mini',
+      text: '设置',
+      onclick: function (e) {
+        e.stopPropagation();
+        actions.onOpenOptions();
+      }
+    });
+
     const head = h('div', { class: 'head' }, [
       h('span', { class: 'title', text: 'UCAS 评估助手' }),
       els.badge,
       els.meta,
       h('span', { class: 'spacer' }),
       els.upd,
+      els.btnExport,
+      els.btnUpdate,
+      els.btnOptions,
       els.btnMode,
       els.btnDetails,
       els.toggle
@@ -580,10 +609,6 @@
       section('课程信息（AI 生成评语时使用）', [
         h('div', { class: 'row' }, [h('label', { text: '课程' }), els.cName]),
         h('div', { class: 'row' }, [h('label', { text: '教师' }), els.cTeacher])
-      ]),
-      section('AI 评语服务', [
-        h('div', { class: 'token-row' }, [els.token]),
-        h('label', { class: 'remember' }, [els.remember, h('span', { text: '在这台电脑上记住凭证' })])
       ])
     ]);
     els.details.style.display = 'none';
@@ -598,32 +623,14 @@
           els.extra,
           h('div', { class: 'btns' }, [els.btnFill, els.btnUndo])
         ]),
+        h('div', { class: 'token-line' }, [
+          h('span', { class: 'token-label', text: '访问凭证' }),
+          els.token,
+          h('label', { class: 'remember' }, [els.remember, h('span', { text: '记住' })])
+        ]),
         els.plan,
         els.details,
-        els.status,
-        h('div', { class: 'foot' }, [
-          h('button', {
-            class: 'link',
-            text: '导出解析结果',
-            onclick: function () {
-              actions.onExport();
-            }
-          }),
-          h('button', {
-            class: 'link',
-            text: '检查更新',
-            onclick: function () {
-              actions.onCheckUpdate && actions.onCheckUpdate();
-            }
-          }),
-          h('button', {
-            class: 'link',
-            text: '设置',
-            onclick: function () {
-              actions.onOpenOptions();
-            }
-          })
-        ])
+        els.status
       ])
     ]);
 

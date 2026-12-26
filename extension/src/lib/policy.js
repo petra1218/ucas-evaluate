@@ -8,7 +8,7 @@
  *
  * 规则形状（云函数返回的 policy 与此同构）：
  *   {
- *     version, notice, defaultAttitude, minLevel,
+ *     version, notice, defaultAttitude, minLevel, multiPick,
  *     attitudes: [{ key, title, desc, course, teacher, other }],   // 各档取值见 LEVELS
  *     teacherKeywords: [...],   // 题干命中 → 算教师题
  *     courseKeywords: [...],    // 题干命中 → 算课程题
@@ -17,6 +17,9 @@
  *
  * minLevel 是「保底档」：算出来的档位再低也不低于它，默认 mid。
  * 也就是尽量不选低分——反向题取反后本来会落到最低档，有保底就停在中间档。
+ * 中间档在页面上对应「符合 / 满意」那一项（不是「一般」）。
+ *
+ * multiPick 是多选题勾几项，默认 3（单选题固定 1 项）。
  *
  * 暴露到 window.__ucasEval.policy
  */
@@ -31,17 +34,19 @@
   const LEVEL_NAMES = {
     bottom: '最低档',
     low: '较低档',
-    mid: '中间档',
+    mid: '中间档（符合/满意）',
     high: '较高档',
     top: '最高档'
   };
 
   const DEFAULT_POLICY = {
-    version: 'builtin-2',
+    version: 'builtin-3',
     notice: '',
     defaultAttitude: 'both_like',
     // 保底档：算出来的档位再低也不低于它（尽量不选低分）
     minLevel: 'mid',
+    // 多选题勾几项（单选题固定 1 项）
+    multiPick: 3,
     attitudes: [
       {
         key: 'both_like',
@@ -54,7 +59,7 @@
       {
         key: 'course_like',
         title: '课满意，老师一般',
-        desc: '课程题最高档，教师题中间档',
+        desc: '课程题最高档，教师题给「符合/满意」',
         course: 'top',
         teacher: 'mid',
         other: 'high'
@@ -62,7 +67,7 @@
       {
         key: 'teacher_like',
         title: '课一般，老师满意',
-        desc: '教师题最高档，课程题中间档',
+        desc: '教师题最高档，课程题给「符合/满意」',
         course: 'mid',
         teacher: 'top',
         other: 'high'
@@ -70,7 +75,7 @@
       {
         key: 'both_soso',
         title: '都不太满意',
-        desc: '全部中间档，评语只提建设性建议',
+        desc: '全部给「符合/满意」，评语只提建设性建议',
         course: 'mid',
         teacher: 'mid',
         other: 'mid'
@@ -126,6 +131,10 @@
     }
     if (isLevel(remote.minLevel)) base.minLevel = remote.minLevel;
     if (!isLevel(base.minLevel)) base.minLevel = DEFAULT_POLICY.minLevel;
+
+    const pick = Number(remote.multiPick);
+    if (Number.isFinite(pick) && pick >= 1 && pick <= 10) base.multiPick = Math.floor(pick);
+    if (!Number.isFinite(Number(base.multiPick))) base.multiPick = DEFAULT_POLICY.multiPick;
 
     if (Array.isArray(remote.attitudes) && remote.attitudes.length) {
       const out = [];
@@ -242,6 +251,17 @@
     if (counts.reverse) parts.push('反向题 ' + counts.reverse + ' 道自动取反');
     if (isLevel(p.minLevel) && p.minLevel !== 'bottom') {
       parts.push('不低于' + LEVEL_NAMES[p.minLevel]);
+    }
+    if (scan && scan.choiceGroups && scan.choiceGroups.length) {
+      const multi = scan.choiceGroups.filter(function (g) {
+        return g.type === 'checkbox';
+      }).length;
+      parts.push(
+        '选择题 ' +
+          scan.choiceGroups.length +
+          ' 道' +
+          (multi ? '（多选勾 ' + ((p && p.multiPick) || 3) + ' 项）' : '')
+      );
     }
     return parts.join(' · ');
   }

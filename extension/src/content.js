@@ -89,6 +89,7 @@
     // 态度 → 每道评分题选哪一档（规则可由云函数下发）
     const ratingLevels = policyLib ? policyLib.planFor(scan, currentPolicy, attitude) : null;
     const minLevel = (currentPolicy && currentPolicy.minLevel) || 'mid';
+    const multiPick = (currentPolicy && currentPolicy.multiPick) || 3;
 
     panel.setBusy(true);
     panel.setStatus('正在生成评语并填写…', 'busy');
@@ -119,6 +120,7 @@
         ratingStrategy: cfg.ratingStrategy || 'highest',
         minLevel: minLevel,
         choiceStrategy: cfg.choiceStrategy || 'best',
+        multiPick: multiPick,
         answers: answers,
         fillRating: cfg.fillRating !== false,
         fillChoice: cfg.fillChoice !== false,
