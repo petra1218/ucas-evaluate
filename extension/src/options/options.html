@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UCAS 课程评估助手 · 设置</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; padding: 28px 20px 60px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.6; color: #1f2329; background: #f5f7fa;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #909399; font-size: 13px; margin-bottom: 20px; }
+  .card {
+    background: #fff; border: 1px solid #e4e7ed; border-radius: 10px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 4px; }
+  .card .hint { color: #909399; font-size: 12px; margin: 0 0 14px; }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .field .tip { font-size: 12px; color: #909399; margin-top: 4px; }
+  input[type=text], select {
+    width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 13px;
+    font-family: inherit; color: inherit; background: #fff;
+    border: 1px solid #dcdfe6; border-radius: 6px; outline: none;
+  }
+  input[type=text]:focus, select:focus { border-color: #409eff; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+  .btns { display: flex; gap: 10px; align-items: center; }
+  button {
+    font-family: inherit; font-size: 13px; padding: 8px 16px; border-radius: 6px;
+    cursor: pointer; border: 1px solid #dcdfe6; background: #fff; color: #1f2329;
+  }
+  button:hover { background: #f5f7fa; }
+  button.primary { background: #409eff; border-color: #409eff; color: #fff; }
+  button.primary:hover { background: #66b1ff; }
+  #msg { font-size: 13px; }
+  #msg.ok { color: #67c23a; }
+  #msg.err { color: #f56c6c; }
+  code {
+    background: #f0f2f5; padding: 1px 5px; border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+  }
+  ol { margin: 6px 0 0; padding-left: 20px; font-size: 13px; color: #606266; }
+  ol li { margin-bottom: 4px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #17181b; color: #e5e6eb; }
+    .card { background: #1e1f23; border-color: #3a3c42; }
+    input[type=text], select { background: #25272c; border-color: #3a3c42; color: #e5e6eb; }
+    button { background: #25272c; border-color: #3a3c42; color: #e5e6eb; }
+    button:hover { background: #2e3036; }
+    code { background: #25272c; }
+    ol { color: #a8abb2; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>UCAS 课程评估助手</h1>
+  <p class="sub">设置只保存在你自己的浏览器里，不会上传到任何地方。</p>
+
+  <div class="card">
+    <h2>AI 评语服务</h2>
+    <p class="hint">
+      插件通过你自己部署的 uniCloud 云函数调用 DeepSeek。仓库里不含任何地址和密钥。
+    </p>
+    <div class="field">
+      <label for="endpoint">云函数 URL 化地址</label>
+      <input id="endpoint" type="text" placeholder="https://你的空间域名/ucas-eval-ai" spellcheck="false">
+      <div class="tip">在 uniCloud 控制台 → 云函数 → ucas-eval-ai → 详情 → 访问路径 中查看，填完整地址。</div>
+    </div>
+    <div class="field">
+      <label for="token">访问凭证</label>
+      <input id="token" type="text" placeholder="与云函数 ACCESS_TOKEN 环境变量一致" spellcheck="false">
+      <div class="tip">云函数靠它识别是不是你，务必与云端 <code>ACCESS_TOKEN</code> 配成一样的值。</div>
+    </div>
+    <div class="btns">
+      <button id="btnTest">测试连接</button>
+      <span id="testMsg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>填写策略</h2>
+    <p class="hint">评分题按选项分值或量表文案自动识别，下面决定选哪一档。</p>
+    <div class="field">
+      <label for="ratingStrategy">评分题选哪一档</label>
+      <select id="ratingStrategy">
+        <option value="highest">最高分（默认）</option>
+        <option value="second">次高分</option>
+        <option value="middle">中间档</option>
+        <option value="lowest">最低分</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="choiceStrategy">选择题没在面板里勾过时</label>
+      <select id="choiceStrategy">
+        <option value="none">不填，留给我自己选（默认）</option>
+        <option value="first">自动选第一项</option>
+      </select>
+      <div class="tip">面板里会列出每道选择题的选项，勾了就在这里忽略此项设置。</div>
+    </div>
+    <div class="check">
+      <input id="fillRating" type="checkbox">
+      <label for="fillRating" style="font-weight:400;margin:0">填写评分题</label>
+    </div>
+    <div class="check">
+      <input id="fillChoice" type="checkbox">
+      <label for="fillChoice" style="font-weight:400;margin:0">填写选择题</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>怎么拿到云函数地址</h2>
+    <ol>
+      <li>用 HBuilderX 打开仓库里的 <code>unicloud/ucas-eval-cloud</code> 项目。</li>
+      <li>右键 <code>uniCloud-alipay/cloudfunctions/ucas-eval-ai</code> → 上传到你自己的支付宝云服务空间。</li>
+      <li>在 uniCloud 控制台给这个云函数配两个环境变量：<code>DEEPSEEK_API_KEY</code> 和 <code>ACCESS_TOKEN</code>。</li>
+      <li>在云函数详情里设置访问路径（例如 <code>/ucas-eval-ai</code>），把「默认域名 + 路径」填到上面第一栏。</li>
+    </ol>
+  </div>
+
+  <div class="btns">
+    <button id="btnSave" class="primary">保存设置</button>
+    <span id="msg"></span>
+  </div>
+</div>
+
+<script src="options.js"></script>
+</body>
+</html>

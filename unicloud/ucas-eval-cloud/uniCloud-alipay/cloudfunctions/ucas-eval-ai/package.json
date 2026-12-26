@@ -1,0 +1,16 @@
+{
+  "name": "ucas-eval-ai",
+  "version": "1.0.0",
+  "description": "UCAS 课程评估 AI 评语生成（DeepSeek）",
+  "main": "index.js",
+  "dependencies": {},
+  "extensions": {
+    "uni-cloud-jql": {}
+  },
+  "cloudfunction-config": {
+    "memorySize": 256,
+    "timeout": 60,
+    "runtime": "Nodejs18",
+    "path": "/ucas-eval-ai"
+  }
+}

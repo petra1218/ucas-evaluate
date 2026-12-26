@@ -1,0 +1,28 @@
+# 构建产物与本地缓存
+unpackage/
+node_modules/
+*.log
+
+# HBuilderX 本地文件
+.hbuilderx/
+.idea/
+.vscode/
+
+# 云函数本地环境变量（含密钥，绝不入库）
+.env
+.env.*
+!.env.example
+
+# 本地调试与抓取产物
+.playwright-cli/
+.tmp/
+page.html
+page-text.txt
+panel-check*.png
+
+# WorkBuddy 工作区记忆
+.workbuddy/
+
+# 系统文件
+.DS_Store
+Thumbs.db
