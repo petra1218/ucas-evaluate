@@ -55,14 +55,27 @@
     const questions = scan.textareas.map(function (t) {
       return { id: t.index + 1, label: t.label || '第 ' + (t.index + 1) + ' 题' };
     });
+
+    // 课程信息：面板手填的优先，页面解析到的编号 / 院系补齐
+    const typed = (input && input.course) || {};
+    const scanned = scan.course || {};
+    const course = {
+      name: typed.name || scanned.name || '',
+      teacher: typed.teacher || scanned.teacher || '',
+      code: typed.code || scanned.code || '',
+      dept: typed.dept || scanned.dept || ''
+    };
+
     const res = await sendMessage({
       type: 'AI_GENERATE',
       token: token,
       persistToken: !!(input && input.rememberToken),
       payload: {
-        course: (input && input.course) || {},
+        course: course,
+        pageType: scan.pageType === 'teacher' ? 'teacher' : 'course',
         attitude: (input && input.attitude) || 'both_like',
         extra: (input && input.extra) || '',
+        hours: (input && input.hours) || '',
         questions: questions
       }
     });
@@ -216,11 +229,21 @@
     const res = await sendMessage({ type: 'GET_POLICY' });
     if (res && res.ok && res.policy && policyLib) {
       currentPolicy = policyLib.normalize(res.policy);
-      panel.setPolicy(currentPolicy);
+      pushPolicy();
       if (res.source === 'cloud') {
         panel.setStatus('已同步云端评分策略（' + (currentPolicy.version || '未标版本') + '）。', '');
       }
     }
+  }
+
+  /**
+   * 把策略按当前页面类型整理好再交给面板。
+   * 教师评估页只有一个评价对象，态度文案换成「对这位老师」的版本；面板本身不区分页面类型。
+   */
+  function pushPolicy() {
+    if (!policyLib || !currentPolicy) return;
+    const pageType = currentScan ? currentScan.pageType : 'course';
+    panel.setPolicy(policyLib.forPage(currentPolicy, pageType));
   }
 
   async function checkUpdate(force) {
@@ -274,6 +297,7 @@
     });
     mounted = true;
     panel.renderScan(scan);
+    pushPolicy();
     panel.setStatus('已识别页面。选好态度后点「一键填写」。', '');
 
     syncConfig();

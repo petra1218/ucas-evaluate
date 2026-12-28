@@ -9,7 +9,8 @@
  * 规则形状（云函数返回的 policy 与此同构）：
  *   {
  *     version, notice, defaultAttitude, minLevel, multiPick,
- *     attitudes: [{ key, title, desc, course, teacher, other }],   // 各档取值见 LEVELS
+ *     attitudes: [{ key, title, desc, course, teacher, other,   // 各档取值见 LEVELS
+ *                   teacherTitle, teacherDesc, teacherPage }],   // 教师评估页用的文案与档位
  *     teacherKeywords: [...],   // 题干命中 → 算教师题
  *     courseKeywords: [...],    // 题干命中 → 算课程题
  *     reverseKeywords: [...]    // 题干命中 → 反向题，档位取反（如「竞争压力较大」）
@@ -20,6 +21,10 @@
  * 中间档在页面上对应「符合 / 满意」那一项（不是「一般」）。
  *
  * multiPick 是多选题勾几项，默认 3（单选题固定 1 项）。
+ *
+ * 教师评估页（pageType === 'teacher'）只有一个评价对象，四档态度里的「课程」维度
+ * 不存在，所以那一页改用 teacherTitle / teacherDesc 显示，档位取 teacherPage，
+ * 不再按题干关键词分类（整页都是教师题）。
  *
  * 暴露到 window.__ucasEval.policy
  */
@@ -40,7 +45,7 @@
   };
 
   const DEFAULT_POLICY = {
-    version: 'builtin-3',
+    version: 'builtin-4',
     notice: '',
     defaultAttitude: 'both_like',
     // 保底档：算出来的档位再低也不低于它（尽量不选低分）
@@ -54,7 +59,10 @@
         desc: '评分全给最高档，评语整体正面',
         course: 'top',
         teacher: 'top',
-        other: 'top'
+        other: 'top',
+        teacherTitle: '老师很满意',
+        teacherDesc: '教师题给最高档，评语正面',
+        teacherPage: 'top'
       },
       {
         key: 'course_like',
@@ -62,7 +70,10 @@
         desc: '课程题最高档，教师题给「符合/满意」',
         course: 'top',
         teacher: 'mid',
-        other: 'high'
+        other: 'high',
+        teacherTitle: '老师一般',
+        teacherDesc: '教师题给「符合/满意」，评语中性不贬',
+        teacherPage: 'mid'
       },
       {
         key: 'teacher_like',
@@ -70,7 +81,10 @@
         desc: '教师题最高档，课程题给「符合/满意」',
         course: 'mid',
         teacher: 'top',
-        other: 'high'
+        other: 'high',
+        teacherTitle: '老师比较满意',
+        teacherDesc: '教师题给较高档，评语正面略保留',
+        teacherPage: 'high'
       },
       {
         key: 'both_soso',
@@ -78,7 +92,10 @@
         desc: '全部给「符合/满意」，评语只提建设性建议',
         course: 'mid',
         teacher: 'mid',
-        other: 'mid'
+        other: 'mid',
+        teacherTitle: '老师不太满意',
+        teacherDesc: '教师题给「符合/满意」（保底），评语只提建设性建议',
+        teacherPage: 'mid'
       }
     ],
     teacherKeywords: [
@@ -146,13 +163,24 @@
         const fallback = DEFAULT_POLICY.attitudes.filter(function (d) {
           return d.key === key;
         })[0];
+        const fb = fallback || {};
         out.push({
           key: key.slice(0, 40),
           title: title.slice(0, 40),
           desc: String(a.desc == null ? '' : a.desc).trim().slice(0, 80),
-          course: isLevel(a.course) ? a.course : (fallback ? fallback.course : 'top'),
-          teacher: isLevel(a.teacher) ? a.teacher : (fallback ? fallback.teacher : 'top'),
-          other: isLevel(a.other) ? a.other : (fallback ? fallback.other : 'top')
+          course: isLevel(a.course) ? a.course : fb.course || 'top',
+          teacher: isLevel(a.teacher) ? a.teacher : fb.teacher || 'top',
+          other: isLevel(a.other) ? a.other : fb.other || 'top',
+          // 教师评估页专用的文案与档位，云端没给就回落到内置值
+          teacherTitle:
+            String(a.teacherTitle == null ? '' : a.teacherTitle).trim().slice(0, 40) ||
+            fb.teacherTitle ||
+            title.slice(0, 40),
+          teacherDesc:
+            String(a.teacherDesc == null ? '' : a.teacherDesc).trim().slice(0, 80) ||
+            fb.teacherDesc ||
+            String(a.desc == null ? '' : a.desc).trim().slice(0, 80),
+          teacherPage: isLevel(a.teacherPage) ? a.teacherPage : fb.teacherPage || 'top'
         });
       });
       if (out.length) base.attitudes = out;
@@ -215,12 +243,23 @@
     return LEVELS[Math.max(i, m)];
   }
 
-  /** 某道题在某个态度下该选哪一档 */
-  function levelFor(policy, attitudeKey, label) {
+  /** 教师评估页上四档态度的显示顺序（从最满意到最不满意） */
+  const TEACHER_ORDER = { both_like: 0, teacher_like: 1, course_like: 2, both_soso: 3 };
+
+  /**
+   * 某道题在某个态度下该选哪一档。
+   * pageType === 'teacher' 时整页只有一个评价对象，不按题干分类，直接取 teacherPage。
+   */
+  function levelFor(policy, attitudeKey, label, pageType) {
     const p = policy || DEFAULT_POLICY;
     const att = findAttitude(p, attitudeKey);
-    const cat = categoryOf(label, p);
-    let level = att[cat] || att.other || 'top';
+    let level;
+    if (pageType === 'teacher') {
+      level = isLevel(att.teacherPage) ? att.teacherPage : att.teacher || att.other || 'top';
+    } else {
+      const cat = categoryOf(label, p);
+      level = att[cat] || att.other || 'top';
+    }
     if (isReverse(label, p)) level = invertLevel(level);
     return clampLevel(level, p.minLevel);
   }
@@ -229,26 +268,78 @@
   function planFor(scan, policy, attitudeKey) {
     const plan = {};
     if (!scan || !scan.ratingGroups) return plan;
+    const pageType = scan.pageType;
     scan.ratingGroups.forEach(function (g) {
-      plan[g.name] = levelFor(policy, attitudeKey, g.label);
+      plan[g.name] = levelFor(policy, attitudeKey, g.label, pageType);
     });
     return plan;
+  }
+
+  /**
+   * 某个态度在当前页面类型下的显示文案
+   */
+  function attitudeView(att, pageType) {
+    if (!att) return { title: '', desc: '' };
+    if (pageType === 'teacher') {
+      return { title: att.teacherTitle || att.title, desc: att.teacherDesc || att.desc };
+    }
+    return { title: att.title, desc: att.desc };
+  }
+
+  /**
+   * 把策略按页面类型转成面板能直接用的形状：教师页换成教师视角的文案与顺序。
+   * 面板本身不区分页面类型，转换在这里做完再交给它。
+   */
+  function forPage(policy, pageType) {
+    const p = policy || DEFAULT_POLICY;
+    const list = (p.attitudes || DEFAULT_POLICY.attitudes).slice();
+    if (pageType !== 'teacher') return p;
+
+    const mapped = list
+      .map(function (a) {
+        const view = attitudeView(a, 'teacher');
+        return Object.assign({}, a, { title: view.title, desc: view.desc });
+      })
+      .sort(function (a, b) {
+        const oa = TEACHER_ORDER[a.key];
+        const ob = TEACHER_ORDER[b.key];
+        return (oa == null ? 9 : oa) - (ob == null ? 9 : ob);
+      });
+    return Object.assign({}, p, { attitudes: mapped });
   }
 
   /** 给面板看的一句话说明：当前态度下各类题各选哪档 */
   function describe(scan, policy, attitudeKey) {
     const p = policy || DEFAULT_POLICY;
     const att = findAttitude(p, attitudeKey);
-    const counts = { teacher: 0, course: 0, other: 0, reverse: 0 };
-    (scan && scan.ratingGroups ? scan.ratingGroups : []).forEach(function (g) {
-      counts[categoryOf(g.label, p)]++;
-      if (isReverse(g.label, p)) counts.reverse++;
-    });
+    const pageType = scan && scan.pageType;
+    const groups = scan && scan.ratingGroups ? scan.ratingGroups : [];
     const parts = [];
-    if (counts.course) parts.push('课程题 ' + counts.course + ' 道 → ' + LEVEL_NAMES[att.course]);
-    if (counts.teacher) parts.push('教师题 ' + counts.teacher + ' 道 → ' + LEVEL_NAMES[att.teacher]);
-    if (counts.other) parts.push('其它 ' + counts.other + ' 道 → ' + LEVEL_NAMES[att.other]);
-    if (counts.reverse) parts.push('反向题 ' + counts.reverse + ' 道自动取反');
+
+    if (pageType === 'teacher') {
+      // 教师页不分类：所有评分题都按 teacherPage 那一档
+      const lv = clampLevel(
+        isLevel(att.teacherPage) ? att.teacherPage : att.teacher || 'top',
+        p.minLevel
+      );
+      let reverse = 0;
+      groups.forEach(function (g) {
+        if (isReverse(g.label, p)) reverse++;
+      });
+      parts.push('教师题 ' + groups.length + ' 道 → ' + LEVEL_NAMES[lv]);
+      if (reverse) parts.push('反向题 ' + reverse + ' 道自动取反');
+    } else {
+      const counts = { teacher: 0, course: 0, other: 0, reverse: 0 };
+      groups.forEach(function (g) {
+        counts[categoryOf(g.label, p)]++;
+        if (isReverse(g.label, p)) counts.reverse++;
+      });
+      if (counts.course) parts.push('课程题 ' + counts.course + ' 道 → ' + LEVEL_NAMES[att.course]);
+      if (counts.teacher) parts.push('教师题 ' + counts.teacher + ' 道 → ' + LEVEL_NAMES[att.teacher]);
+      if (counts.other) parts.push('其它 ' + counts.other + ' 道 → ' + LEVEL_NAMES[att.other]);
+      if (counts.reverse) parts.push('反向题 ' + counts.reverse + ' 道自动取反');
+    }
+
     if (isLevel(p.minLevel) && p.minLevel !== 'bottom') {
       parts.push('不低于' + LEVEL_NAMES[p.minLevel]);
     }
@@ -278,6 +369,8 @@
     clampLevel: clampLevel,
     levelFor: levelFor,
     planFor: planFor,
+    attitudeView: attitudeView,
+    forPage: forPage,
     describe: describe
   };
 })();

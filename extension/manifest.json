@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "UCAS 课程评估助手",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "一键填写中国科学院大学选课系统的课程评估与教师评估表单：一次点击同时勾评分题、勾选择题并把 DeepSeek 生成的评语写进主观题，中间档对应「符合/满意」，尽量不选低分。不自动提交。",
   "permissions": ["storage", "alarms"],
   "host_permissions": [
